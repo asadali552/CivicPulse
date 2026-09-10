@@ -214,11 +214,13 @@ def test_complaint_create_track_and_dashboard(monkeypatch):
         assert response.status_code == 200
         complaint = response.json()
         complaint_id = complaint["complaint_id"]
+        assert len(complaint_id) == 9
 
         tracked = client.get(f"/api/track/{complaint_id}")
         assert tracked.status_code == 200
         assert tracked.json()["complaint_id"] == complaint_id
         assert tracked.json()["complaint"]["description"] == "Large pothole outside the market"
+        assert client.get(f"/api/track/{complaint_id.removeprefix('CP-').lower()}").status_code == 200
 
         assert client.get("/api/dashboard").status_code == 401
         admin_headers = admin_login(client)

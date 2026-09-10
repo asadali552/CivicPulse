@@ -4,7 +4,7 @@ from copy import deepcopy
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
-from uuid import uuid4
+import secrets
 
 from app.core.config import settings
 
@@ -20,8 +20,9 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def public_id(prefix: str) -> str:
-    return f"{prefix}-{uuid4().hex[:10].upper()}"
+def public_id(prefix: str, length: int = 10) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return f"{prefix}-" + "".join(secrets.choice(alphabet) for _ in range(length))
 
 
 def clean_mongo_doc(doc: dict | None) -> dict | None:

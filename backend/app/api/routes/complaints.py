@@ -224,8 +224,11 @@ async def _create_complaint(payload: ComplaintCreate, analysis_override: dict | 
     )
     status = "Needs Review" if needs_review else "Submitted"
     department = "Needs Review" if needs_review else analysis["department"]
+    complaint_id = public_id("CP", 6)
+    while await civic_repo.find_one("complaints", "complaint_id", complaint_id):
+        complaint_id = public_id("CP", 6)
     complaint = {
-        "complaint_id": public_id("CP"),
+        "complaint_id": complaint_id,
         "incident_id": incident_id,
         "description": payload.description,
         "location": payload.location.model_dump(),

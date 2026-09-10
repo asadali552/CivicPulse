@@ -524,7 +524,6 @@ import ReviewDialog from './components/ReviewDialog.jsx';
         if (file.size > 4 * 1024 * 1024) return showToast('Image must be 4 MB or smaller.');
         setUploadedFile(file);
         setUploadedImage(URL.createObjectURL(file));
-        setReportStep(2);
         setIsAnalyzing(true);
         setAnalysisComplete(false);
         try {
@@ -533,6 +532,14 @@ import ReviewDialog from './components/ReviewDialog.jsx';
           data.append('description', reportForm.description || 'Civic issue shown in uploaded evidence');
           data.append('category_hint', reportForm.category || 'Let AI decide');
           const analysis = await api('/complaints/analyze', { method: 'POST', body: data });
+          if (analysis.is_civic_issue === false) {
+            setUploadedFile(null);
+            setUploadedImage(null);
+            setAiAnalysis(null);
+            setPhotoLocation(null);
+            showToast('This photo does not appear to show a civic issue. Please choose another photo.');
+            return;
+          }
           setAiAnalysis(analysis);
           setPhotoLocation(analysis.photo_location || null);
           setUploadedImage(absoluteMediaUrl(analysis.image_url) || URL.createObjectURL(file));
@@ -542,10 +549,12 @@ import ReviewDialog from './components/ReviewDialog.jsx';
             severity: analysis.severity,
             description: form.description.trim() || analysis.summary || 'Civic issue shown in uploaded evidence',
           }));
+          setReportStep(2);
         } catch (error) {
           setAiAnalysis(null);
           setPhotoLocation(null);
           showToast(`AI analysis unavailable: ${error.message}`);
+          setReportStep(2);
         } finally {
           setIsAnalyzing(false);
           setAnalysisComplete(true);
@@ -589,10 +598,13 @@ import ReviewDialog from './components/ReviewDialog.jsx';
 
       const trackById = async () => {
         if (!trackingQuery.trim()) return setTrackingError('Enter a case ID to continue.');
+        const complaintId = trackingQuery.trim().toUpperCase().startsWith('CP-')
+          ? trackingQuery.trim().toUpperCase()
+          : `CP-${trackingQuery.trim().toUpperCase()}`;
         setTrackingBusy(true);
         setTrackingError('');
         try {
-          const result = await api(`/track/${encodeURIComponent(trackingQuery.trim())}`);
+          const result = await api(`/track/${encodeURIComponent(complaintId)}`);
           setSubmittedReportId('');
           setSelectedReport(normalizeReport(result.complaint || result));
           showToast('Live tracking record loaded.');
@@ -1057,8 +1069,8 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                       <div className="flex flex-col items-center gap-3 w-full sm:w-auto">
                         <label className="cursor-pointer w-full sm:w-auto px-8 py-3.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm transition-colors flex items-center justify-center gap-2">
                           <Icon name="upload-cloud" className="w-4 h-4 text-slate-950" />
-                          <span>Select or Take Photo</span>
-                          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handlePhotoUpload} className="hidden" />
+                          <span>{isAnalyzing ? 'Checking photo…' : 'Select or Take Photo'}</span>
+                          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handlePhotoUpload} disabled={isAnalyzing} className="hidden" />
                         </label>
                         <button 
                           type="button" 
@@ -1333,7 +1345,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                       value={trackingQuery} 
                       onChange={e => setTrackingQuery(e.target.value)} 
                       onKeyDown={e => e.key === 'Enter' && trackById()} 
-                      placeholder="e.g. CP-88412" 
+                      placeholder="CP-ABC123 or ABC123"
                       className="flex-1 glass-input rounded-xl px-4 py-3 text-white font-mono text-sm focus:outline-none"
                     />
                     <button 
@@ -1346,7 +1358,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                   </div>
                   {trackingError && <div role="alert" className="text-xs text-red-300 rounded-xl border border-red-500/30 bg-red-500/10 p-3">{trackingError}</div>}
                   <button onClick={openJudgeDemo} className="text-sm font-semibold text-sky-300 hover:text-sky-200 inline-flex items-center gap-1.5">
-                    View an example report
+                    See public report
                   </button>
                 </div>
               </div>
@@ -2441,8 +2453,8 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                 <span>· Report, track, verify</span>
               </div>
               <div className="flex items-center gap-4">
-                <button onClick={() => setActiveTab('community')} className="hover:text-white">Community cleanup</button>
-                <button onClick={() => setActiveTab('contractor')} className="hover:text-white">Contractor portal</button>
+                <button onClick={() => setActiveTab('community')} className="hover:text-sky-400">Community cleanup</button>
+                <button onClick={() => setActiveTab('contractor')} className="hover:text-sky-400">Contractor portal</button>
               </div>
             </div>
           </footer>

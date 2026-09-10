@@ -20,7 +20,7 @@ test('judge can inspect the tracking flow without guessing a case ID', async ({ 
   await page.getByRole('button', { name: 'Track a Report' }).first().click();
   await expect(page.getByRole('heading', { name: 'Track a Report' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'View an example report' }).click();
+  await page.getByRole('button', { name: 'See public report' }).click();
   await expect(page.getByText('Why this priority?')).toBeVisible();
   await expect(page.getByRole('button', { name: 'View accountability receipt' })).toBeVisible();
 });
