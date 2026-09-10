@@ -32,3 +32,17 @@ test('closes from the explicit close control', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
   expect(close).toHaveBeenCalledOnce();
 });
+
+test('closes with Escape and restores focus', () => {
+  const close = vi.fn();
+  const trigger = document.createElement('button');
+  document.body.appendChild(trigger);
+  trigger.focus();
+  const { unmount } = render(<ReviewDialog report={report} onClose={close} onConfirm={() => {}} busy={false} />);
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(close).toHaveBeenCalledOnce();
+  unmount();
+  expect(trigger).toHaveFocus();
+  trigger.remove();
+});

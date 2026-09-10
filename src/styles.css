@@ -4,11 +4,11 @@
 
 :root {
   color-scheme: dark;
-  --bg-primary: #070A11;
-  --bg-secondary: #0C1322;
-  --bg-card: #111B2E;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-highlight: rgba(56, 189, 248, 0.3);
+  --bg-primary: #0a0d12;
+  --bg-secondary: #10151d;
+  --bg-card: #141a23;
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-highlight: rgba(56, 189, 248, 0.42);
   --text-primary: #F8FAFC;
   --text-secondary: #94A3B8;
   --text-muted: #64748B;
@@ -27,6 +27,7 @@ body {
   color: var(--text-primary);
   overflow-x: hidden;
   min-height: 100vh;
+  line-height: 1.5;
 }
 
 /* Accessibility Tap & Focus */
@@ -55,9 +56,9 @@ select:focus-visible {
   background: #38bdf8;
   color: #07111f;
   padding: 0.75rem 1.25rem;
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
   font-weight: 700;
-  box-shadow: 0 10px 25px -5px rgba(56, 189, 248, 0.5);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
   transition: top 0.2s ease-in-out;
 }
 
@@ -67,39 +68,34 @@ select:focus-visible {
 
 /* Atmospheric Background & Surface Grid */
 .surface-grid {
-  background-image: 
-    linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: radial-gradient(ellipse at 50% 25%, black 40%, transparent 85%);
-  -webkit-mask-image: radial-gradient(ellipse at 50% 25%, black 40%, transparent 85%);
+  display: none;
 }
 
 .aurora-glow {
-  background: radial-gradient(600px circle at 50% -10%, rgba(56, 189, 248, 0.15), rgba(14, 165, 233, 0.05) 50%, transparent 80%);
+  display: none;
 }
 
 /* Glassmorphism System */
 .glass-panel {
-  background: #0c1322;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.8);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
 }
 
 .glass-card {
-  background: #111b2e;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: 0 8px 20px -16px rgba(0, 0, 0, 0.8);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
   transition: border-color 0.15s ease;
 }
 
 .glass-card:hover {
-  border-color: rgba(56, 189, 248, 0.35);
-  box-shadow: 0 8px 20px -16px rgba(0, 0, 0, 0.8);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: none;
 }
 
 .glass-input {
-  background: rgba(7, 10, 17, 0.85);
+  background: var(--bg-primary);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #f8fafc;
   transition: all 0.2s ease;
@@ -107,7 +103,7 @@ select:focus-visible {
 
 .glass-input:focus {
   border-color: #38bdf8;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
 }
 
 /* Animations */
@@ -120,7 +116,7 @@ select:focus-visible {
 }
 
 .soft-pulse {
-  animation: soft-pulse 2.4s ease-in-out infinite;
+  animation: none;
 }
 
 .card-hover-lift {
@@ -129,8 +125,8 @@ select:focus-visible {
 
 .card-hover-lift:hover {
   transform: none;
-  border-color: rgba(56, 189, 248, 0.35);
-  box-shadow: 0 14px 30px -10px rgba(14, 165, 233, 0.2);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: none;
 }
 
 /* AI Laser Scanning Effect */
@@ -145,8 +141,8 @@ select:focus-visible {
   right: 0;
   height: 2px;
   background: linear-gradient(90deg, transparent, #38bdf8, #06b6d4, #38bdf8, transparent);
-  box-shadow: 0 0 15px 3px rgba(56, 189, 248, 0.8), 0 0 30px 6px rgba(6, 182, 212, 0.5);
-  animation: laser-scan 2.2s ease-in-out infinite;
+  box-shadow: none;
+  animation: laser-scan 2.2s ease-in-out 2;
   z-index: 20;
 }
 
@@ -154,7 +150,7 @@ select:focus-visible {
   position: absolute;
   inset: 0;
   background: radial-gradient(circle at center, rgba(56, 189, 248, 0.1) 0%, transparent 70%);
-  animation: pulse-subtle 2s ease-in-out infinite;
+  animation: none;
   pointer-events: none;
   z-index: 10;
 }
@@ -184,7 +180,7 @@ select:focus-visible {
   bottom: 0;
   width: 2px;
   background: #38bdf8;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+  box-shadow: none;
   pointer-events: none;
   z-index: 25;
 }
@@ -199,7 +195,7 @@ select:focus-visible {
   border-radius: 9999px;
   background: #0ea5e9;
   border: 3px solid #ffffff;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.6), 0 0 15px rgba(56, 189, 248, 0.6);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -375,13 +371,13 @@ html:not(.dark) [class*="border-civic-border"] {
 html:not(.dark) .glass-panel {
   background: #FFFFFF !important;
   border-color: rgba(15, 23, 42, 0.08) !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 30px rgba(15, 23, 42, 0.05) !important;
+  box-shadow: none !important;
 }
 
 html:not(.dark) .glass-card {
   background: #FFFFFF !important;
   border-color: rgba(15, 23, 42, 0.08) !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 20px rgba(15, 23, 42, 0.04) !important;
+  box-shadow: none !important;
 }
 
 html:not(.dark) .glass-input {

@@ -4,6 +4,8 @@
 
 **Turn a citizen's photo and location into prioritized, trackable civic action.**
 
+[Open the live demo](https://urbanfixpk.vercel.app/) · [90-second judge walkthrough](docs/DEMO_SCRIPT.md)
+
 UrbanFix AI is an evidence-backed civic reporting and decision-support platform. Citizens report problems, AI structures the evidence, a transparent rules engine prioritizes work, and authorities coordinate verified contractors or eligible community micro-maintenance through completion.
 
 > Hackathon submission status: functional full-stack MVP with automated frontend, backend, and responsive browser tests.
@@ -26,6 +28,14 @@ UrbanFix AI is an evidence-backed civic reporting and decision-support platform.
 6. The citizen follows progress using the public complaint ID and accountability receipt.
 
 For a presentation-ready walkthrough, use [the 90-second demo script](docs/DEMO_SCRIPT.md).
+
+### Fast judge path
+
+1. Open the live demo and select **View Verified Demo**—no case ID or account is required.
+2. Inspect the SLA timeline, explainable priority score, before/after evidence, and accountability receipt.
+3. Open **Authority Portal** and use the clearly labeled temporary judge access to inspect triage and assignment.
+
+The landing page reports the active API, AI, database, and privacy mode so demo fallbacks are never presented as production integrations.
 
 ## Architecture
 

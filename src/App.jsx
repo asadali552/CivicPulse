@@ -149,9 +149,9 @@ import ReviewDialog from './components/ReviewDialog.jsx';
         return () => map.remove();
       }, []);
       return (
-        <div ref={pickerNode} className="location-picker relative h-80 w-full rounded-2xl overflow-hidden glass-card border border-slate-800 shadow-xl">
-          <div className="absolute top-3 left-3 z-[450] bg-slate-900/90 backdrop-blur-md border border-slate-700/80 text-[11px] font-mono text-sky-400 px-3 py-1.5 rounded-lg shadow-lg flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+        <div ref={pickerNode} className="location-picker relative h-80 w-full rounded-xl overflow-hidden glass-card border border-slate-800">
+          <div className="absolute top-3 left-3 z-[450] bg-slate-900 border border-slate-700 text-xs text-sky-300 px-3 py-2 rounded-lg flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-sky-400"></span>
             Drag map to place pin on exact spot
           </div>
           <div ref={mapNode} className="h-full w-full" aria-label="Move the map to place its center on the report location" />
@@ -173,6 +173,9 @@ import ReviewDialog from './components/ReviewDialog.jsx';
         coordinates: { lat: 30.258, lng: 71.514 },
         severity: 'Critical',
         status: 'In Progress',
+        data_label: 'Demo',
+        priority_score: 92,
+        priority_breakdown: { severity: 46, duplicates_and_affected: 18, age: 8, location_impact: 14, critical_safety: 6 },
         department: 'Dept. of Public Works',
         reportedAt: '2026-08-20T09:12:00Z',
         confidence: 'High Confidence (98.4%)',
@@ -196,6 +199,11 @@ import ReviewDialog from './components/ReviewDialog.jsx';
         coordinates: { lat: 30.262, lng: 71.520 },
         severity: 'High',
         status: 'Resolved',
+        data_label: 'Demo',
+        priority_score: 71,
+        priority_breakdown: { severity: 30, duplicates_and_affected: 9, age: 10, location_impact: 17, critical_safety: 5 },
+        resolution_approvals: { contractor: true, government: true },
+        fully_verified: true,
         department: 'Sanitation Authority',
         reportedAt: '2026-08-19T14:20:00Z',
         confidence: 'High Confidence (96.1%)',
@@ -219,6 +227,9 @@ import ReviewDialog from './components/ReviewDialog.jsx';
         coordinates: { lat: 30.250, lng: 71.508 },
         severity: 'Critical',
         status: 'Pending',
+        data_label: 'Demo',
+        priority_score: 86,
+        priority_breakdown: { severity: 46, duplicates_and_affected: 6, age: 8, location_impact: 20, critical_safety: 6 },
         department: 'Water Supply & Sewerage Board',
         reportedAt: '2026-08-20T11:45:00Z',
         confidence: 'Needs Human Review',
@@ -244,9 +255,9 @@ import ReviewDialog from './components/ReviewDialog.jsx';
       const passwordsMatch = !registering || form.password === form.confirmPassword;
       const canSubmit = !busy && emailValid && passwordValid && (!registering || (form.name.trim().length >= 2 && passwordsMatch));
       return (
-        <div className="max-w-md mx-auto glass-panel border border-slate-700/70 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl">
+        <div className="max-w-md mx-auto glass-panel border border-slate-700/70 rounded-2xl p-6 sm:p-8 space-y-5">
           <div className="text-center sm:text-left">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/10 border border-sky-500/20 text-[10px] font-mono text-sky-400 mb-2">
+            <div className="text-xs font-semibold text-sky-400 mb-2">
               SECURE PORTAL
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">{title}</h2>
@@ -286,7 +297,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
             </>
           )}
           {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300 flex items-center gap-2"><Icon name="alert-circle" className="w-4 h-4 text-red-400 shrink-0"/><span>{error}</span></div>}
-          <button onClick={()=>submit()} disabled={!canSubmit} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:opacity-40 text-slate-950 font-bold text-sm shadow-lg shadow-sky-500/25 transition-all">
+          <button onClick={()=>submit()} disabled={!canSubmit} className="w-full py-3.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 font-bold text-sm transition-colors">
             {busy?'Authenticating…':mode==='register'?'Create account':'Sign in'}
           </button>
         </div>
@@ -299,7 +310,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
       const [darkMode, setDarkMode] = useState(() => localStorage.getItem('urbanfix-theme') !== 'light');
       const [reports, setReports] = useState(INITIAL_REPORTS);
       const [reportsTruncated, setReportsTruncated] = useState(false);
-      const [selectedReport, setSelectedReport] = useState(INITIAL_REPORTS[0]);
+      const [selectedReport, setSelectedReport] = useState(null);
       
       // Before/After Slider
       const [sliderPos, setSliderPos] = useState(50);
@@ -312,6 +323,9 @@ import ReviewDialog from './components/ReviewDialog.jsx';
       const [dashboard, setDashboard] = useState(null);
       const [isSubmitting, setIsSubmitting] = useState(false);
       const [apiOnline, setApiOnline] = useState(false);
+      const [systemHealth, setSystemHealth] = useState(null);
+      const [trackingError, setTrackingError] = useState('');
+      const [trackingBusy, setTrackingBusy] = useState(false);
       const [mapFilter, setMapFilter] = useState('All');
       const [trackingQuery, setTrackingQuery] = useState('');
       const [repairRequests, setRepairRequests] = useState([]);
@@ -404,7 +418,8 @@ import ReviewDialog from './components/ReviewDialog.jsx';
           setReportsTruncated(Boolean(complaintData.pagination?.has_more));
           setReports(liveReports);
           setApiOnline(true);
-          setSelectedReport(current => liveReports.find(report => report.id === current?.id) || liveReports[0] || null);
+          setSelectedReport(current => current ? (liveReports.find(report => report.id === current.id) || current) : null);
+          try { setSystemHealth(await api('/system-health')); } catch (_) { setSystemHealth(null); }
           if (knownUser?.role === 'admin') {
             try { setDashboard(await api('/dashboard')); }
             catch (error) { setDashboard(null); showToast(`Dashboard metrics unavailable: ${error.message}`); }
@@ -424,7 +439,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
           }
         } catch (error) {
           setApiOnline(false);
-          showToast(`Complaint database unavailable: ${error.message}`);
+          if (authUserRef.current) showToast('Live data is temporarily unavailable. Showing the latest available records.');
         }
       };
 
@@ -578,12 +593,25 @@ import ReviewDialog from './components/ReviewDialog.jsx';
       };
 
       const trackById = async () => {
-        if (!trackingQuery.trim()) return;
+        if (!trackingQuery.trim()) return setTrackingError('Enter a case ID to continue.');
+        setTrackingBusy(true);
+        setTrackingError('');
         try {
           const result = await api(`/track/${encodeURIComponent(trackingQuery.trim())}`);
           setSelectedReport(normalizeReport(result.complaint || result));
           showToast('Live tracking record loaded.');
-        } catch (error) { showToast(error.message); }
+        } catch (error) {
+          setTrackingError(error.status === 404 ? 'Case not found. Check the ID and try again.' : error.message);
+        } finally { setTrackingBusy(false); }
+      };
+
+      const openJudgeDemo = () => {
+        const demo = reports.find(report => report.status === 'Resolved' || report.fully_verified) || reports[0];
+        if (!demo) return showToast('Demo records are still loading. Please try again.');
+        setTrackingQuery(demo.id);
+        setTrackingError('');
+        setSelectedReport(demo);
+        setActiveTab('track');
       };
 
       const loadAccountabilityReceipt = async report => {
@@ -794,7 +822,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
               <button aria-label="UrbanFix home" className="flex shrink-0 items-center gap-2.5 text-left rounded-xl focus:outline-none" onClick={() => setActiveTab('landing')}>
                 <img src="/assets/urbanfix-logo.svg" width="36" height="36" alt="" className="h-9 w-9 rounded-xl" />
                 <div className="font-extrabold text-lg tracking-tight text-white flex items-center font-sans whitespace-nowrap">
-                    <span>URBAN</span><span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-cyan-300">FIX</span>
+                    <span>URBAN</span><span className="text-sky-400">FIX</span>
                 </div>
               </button>
 
@@ -815,7 +843,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                       aria-current={isActive ? 'page' : undefined}
                       className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                         isActive 
-                          ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-slate-950 shadow-md shadow-sky-500/20 font-bold' 
+                          ? 'bg-sky-400 text-slate-950 font-bold'
                           : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
                       }`}
                     >
@@ -854,7 +882,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                   key={id} 
                   aria-current={isActive ? 'page' : undefined} 
                   onClick={() => setActiveTab(id)} 
-                  className={`min-w-0 min-h-12 rounded-xl flex flex-col items-center justify-center gap-1 py-1 text-[9px] font-semibold transition-all ${
+                  className={`min-w-0 min-h-12 rounded-lg flex flex-col items-center justify-center gap-1 py-1 text-[10px] font-semibold transition-colors ${
                     isActive ? 'text-sky-400 bg-sky-500/15' : 'text-slate-500 hover:text-slate-300'
                   }`}
                 >
@@ -868,10 +896,8 @@ import ReviewDialog from './components/ReviewDialog.jsx';
           {/* TOAST NOTIFICATION */}
           {toast && (
             <div role="status" aria-live="polite" className="fixed bottom-24 md:bottom-8 right-4 md:right-8 z-50 reveal-up">
-              <div className="glass-panel border border-sky-500/40 text-slate-100 px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3.5">
-                <div className="w-8 h-8 rounded-full bg-sky-500/20 border border-sky-500/40 flex items-center justify-center shrink-0">
-                  <Icon name="check" className="w-4 h-4 text-sky-400" />
-                </div>
+              <div className="glass-panel border border-sky-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-xl flex items-center gap-3">
+                <Icon name="activity" className="w-4 h-4 text-sky-400 shrink-0" />
                 <span className="text-xs sm:text-sm font-medium leading-snug">{toast}</span>
               </div>
             </div>
@@ -885,12 +911,12 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                 <div aria-hidden="true" className="surface-grid absolute inset-0 pointer-events-none" />
                 <div aria-hidden="true" className="aurora-glow absolute top-0 inset-x-0 h-[600px] pointer-events-none" />
 
-                <section aria-labelledby="hero-title" className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-20 pb-14 sm:pb-24">
+                <section aria-labelledby="hero-title" className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-14 sm:pb-20">
                   <div className="grid lg:grid-cols-[1.12fr_.88fr] items-center gap-12 lg:gap-16">
                     <div className="reveal-up max-w-3xl">
-                      <h1 id="hero-title" className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-[-0.04em] text-white leading-[1.05]">
+                      <h1 id="hero-title" className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-[-0.035em] text-white leading-[1.08]">
                         Report what is broken.<br />
-                        <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-500">
+                        <span className="text-sky-400">
                           Verify who fixes it.
                         </span>
                       </h1>
@@ -902,18 +928,25 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                       <div className="mt-8 flex flex-col sm:flex-row gap-3.5">
                         <button 
                           onClick={() => { setReportStep(1); setActiveTab('report'); }} 
-                          className="group w-full sm:w-auto h-12 px-7 rounded-xl font-bold bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 transition-colors flex items-center justify-center gap-2.5 text-sm cursor-pointer"
+                          className="group w-full sm:w-auto h-12 px-7 rounded-lg font-bold bg-sky-400 hover:bg-sky-300 text-slate-950 transition-colors flex items-center justify-center gap-2.5 text-sm cursor-pointer"
                         >
                           <Icon name="camera" className="w-5 h-5 text-slate-950 stroke-[2.5]" />
                           <span>Report an Issue</span>
                           <Icon name="arrow-right" className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                         </button>
                         <button 
-                          onClick={() => setActiveTab('track')} 
-                          className="w-full sm:w-auto h-12 px-7 rounded-xl font-semibold glass-card border border-slate-700 hover:border-sky-500/50 text-slate-200 hover:text-white transition-colors flex items-center justify-center gap-2 text-sm"
+                          onClick={() => { setSelectedReport(null); setTrackingError(''); setActiveTab('track'); }}
+                          className="w-full sm:w-auto h-12 px-7 rounded-lg font-semibold border border-slate-700 hover:border-slate-500 text-slate-200 hover:text-white transition-colors flex items-center justify-center gap-2 text-sm"
                         >
                           <Icon name="search" className="w-4 h-4 text-sky-400" />
                           <span>Track with Case ID</span>
+                        </button>
+                        <button
+                          onClick={openJudgeDemo}
+                          className="w-full sm:w-auto h-12 px-6 rounded-lg font-semibold text-emerald-300 hover:text-emerald-200 transition-colors flex items-center justify-center gap-2 text-sm"
+                        >
+                          <Icon name="play" className="w-4 h-4" />
+                          <span>View Verified Demo</span>
                         </button>
                       </div>
 
@@ -930,17 +963,16 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                     </div>
 
                     <div className="reveal-up-delay relative max-w-xl lg:ml-auto w-full">
-                      <div className="absolute -inset-4 bg-gradient-to-tr from-sky-500/20 to-blue-600/10 blur-3xl rounded-full" />
-                      <div className="relative rounded-3xl glass-panel border border-slate-700/80 p-6 sm:p-7 shadow-2xl">
+                      <div className="relative rounded-2xl glass-panel border border-slate-700/80 p-6 sm:p-7">
                         <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
                           <div>
-                            <div className="text-[10px] font-mono tracking-[0.2em] text-sky-400 font-bold">PUBLIC INCIDENT PIPELINE</div>
+                            <div className="text-xs text-sky-400 font-semibold">PUBLIC INCIDENT PIPELINE</div>
                             <div className="mt-1 text-sm font-semibold text-white">4-Stage Accountability Flow</div>
                           </div>
                           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold border ${
                             apiOnline ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
                           }`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${apiOnline ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`}/>
+                            <span className={`w-1.5 h-1.5 rounded-full ${apiOnline ? 'bg-emerald-400' : 'bg-amber-400'}`}/>
                             {apiOnline ? 'LIVE' : 'PREVIEW'}
                           </span>
                         </div>
@@ -957,7 +989,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                                 state === 'complete' 
                                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400' 
                                   : state === 'active' 
-                                  ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 shadow-glow-sky' 
+                                  ? 'bg-sky-500/20 border-sky-500/50 text-sky-300'
                                   : 'bg-slate-950/60 border-slate-800 text-slate-500'
                               }`}>
                                 <Icon name={icon} className="w-5 h-5" />
@@ -970,7 +1002,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                                 state === 'complete' 
                                   ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' 
                                   : state === 'active' 
-                                  ? 'text-sky-300 bg-sky-500/15 border-sky-500/40 animate-pulse' 
+                                  ? 'text-sky-300 bg-sky-500/15 border-sky-500/40'
                                   : 'text-slate-500 bg-slate-900 border-slate-800'
                               }`}>
                                 {state === 'complete' ? 'DONE' : state === 'active' ? 'IN PROGRESS' : 'PENDING'}
@@ -991,30 +1023,42 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                   </div>
 
                   {/* PLATFORM STATS GRID */}
-                  <div aria-label="Platform activity metrics" className="mt-16 sm:mt-20 grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div aria-label="Platform activity metrics" className="mt-14 sm:mt-16 grid grid-cols-2 lg:grid-cols-4 border-y border-slate-800 divide-x divide-slate-800">
                     {landingStats.map((stat) => (
-                      <div key={stat.label} className="glass-card rounded-2xl p-5 border border-slate-800 hover:border-sky-500/40 transition-all">
+                      <div key={stat.label} className="px-4 py-5 sm:px-6">
                         <div className="flex items-center justify-between text-slate-400">
                           <span className="text-xs font-semibold tracking-tight">{stat.label}</span>
-                          <div className="w-7 h-7 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
-                            <Icon name={stat.icon} className="w-3.5 h-3.5" />
-                          </div>
                         </div>
-                        <div className="mt-3 text-3xl font-extrabold tracking-tight text-white font-mono">{stat.val}</div>
+                        <div className="mt-2 text-3xl font-bold tracking-tight text-white font-mono">{stat.val}</div>
                         <div className="mt-1 text-[11px] text-slate-400 font-mono flex items-center gap-1">
                           <span className="text-emerald-400">●</span> {stat.trend}
                         </div>
                       </div>
                     ))}
                   </div>
+
+                  <div aria-label="System transparency" className="mt-5 rounded-2xl border border-slate-800 bg-slate-950/55 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5 text-[11px] font-mono">
+                    <span className="text-slate-400 font-bold">SYSTEM TRANSPARENCY</span>
+                    {[
+                      ['API', apiOnline ? 'Connected' : 'Preview', apiOnline],
+                      ['AI', systemHealth?.ai?.mode || 'Deterministic fallback', systemHealth?.ai?.status === 'ok'],
+                      ['Database', systemHealth?.database?.mode || 'Loading', systemHealth?.database?.status === 'ok'],
+                      ['Privacy', 'Reporter identity hidden', true],
+                    ].map(([label, value, healthy]) => (
+                      <span key={label} className="flex items-center gap-1.5 text-slate-300">
+                        <span className={`w-1.5 h-1.5 rounded-full ${healthy ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                        <strong className="text-slate-200">{label}:</strong> {value}
+                      </span>
+                    ))}
+                  </div>
                 </section>
 
                 {/* 4-STEP ACCOUNTABLE PIPELINE SECTION */}
-                <section aria-labelledby="workflow-title" className="relative border-t border-slate-800/80 bg-slate-950/40 py-16 sm:py-24">
+                <section aria-labelledby="workflow-title" className="relative border-t border-slate-800/80 bg-slate-950/40 py-14 sm:py-20">
                   <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="max-w-2xl mb-12">
-                      <div className="text-[11px] font-mono tracking-[0.2em] text-sky-400 font-bold uppercase">Public Governance Engine</div>
-                      <h2 id="workflow-title" className="mt-3 text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+                    <div className="max-w-2xl mb-10">
+                      <div className="text-xs text-sky-400 font-semibold uppercase">How it works</div>
+                      <h2 id="workflow-title" className="mt-3 text-3xl sm:text-4xl font-bold tracking-tight text-white">
                         Simple for citizens. Structured for authorities.
                       </h2>
                       <p className="mt-3 text-sm sm:text-base leading-relaxed text-slate-400">
@@ -1029,13 +1073,10 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                         { step: '03', icon: 'clipboard-check', title: 'Operational Assignment', desc: 'Authorities assign approved contractors or eligible supervised community youth cleanup teams with fixed SLAs.' },
                         { step: '04', icon: 'shield-check', title: 'Verified Closure', desc: 'Contractor evidence and authority review close the issue. Citizens need no account.' }
                       ].map((item) => (
-                        <article key={item.step} className="glass-card p-6 rounded-2xl border border-slate-800/80 flex flex-col justify-between">
+                        <article key={item.step} className="border-t border-slate-700 pt-5 flex flex-col justify-between">
                           <div>
                             <div className="flex items-center justify-between">
-                              <div className="w-11 h-11 rounded-2xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400">
-                                <Icon name={item.icon} className="w-5 h-5"/>
-                              </div>
-                              <span className="text-xs font-mono font-bold text-slate-500 bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-full">{item.step}</span>
+                              <span className="text-sm font-mono font-bold text-sky-400">{item.step}</span>
                             </div>
                             <h3 className="mt-5 text-base font-bold text-white">{item.title}</h3>
                             <p className="mt-2 text-xs sm:text-sm text-slate-400 leading-relaxed">{item.desc}</p>
@@ -1376,11 +1417,16 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                     />
                     <button 
                       onClick={trackById} 
+                      disabled={trackingBusy}
                       className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 font-bold text-sm shadow-lg shadow-sky-500/25 transition-all"
                     >
-                      Track
+                      {trackingBusy ? 'Finding…' : 'Track'}
                     </button>
                   </div>
+                  {trackingError && <div role="alert" className="text-xs text-red-300 rounded-xl border border-red-500/30 bg-red-500/10 p-3">{trackingError}</div>}
+                  <button onClick={openJudgeDemo} className="text-xs font-semibold text-emerald-300 hover:text-emerald-200 inline-flex items-center gap-1.5">
+                    <Icon name="play" className="w-3.5 h-3.5" /> View a verified demo case
+                  </button>
                 </div>
               </div>
             )}
@@ -1480,6 +1526,15 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                         <Icon name="building-2" className="w-4 h-4 text-sky-400" />
                         <span>{selectedReport.department}</span>
                       </div>
+                      {selectedReport.priority_score != null && (
+                        <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-slate-200">Explainable priority</span>
+                            <span className="font-mono font-extrabold text-sky-300">{selectedReport.priority_score}/100</span>
+                          </div>
+                          <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">Deterministic rules combine severity, citizen signals, waiting time, safety, and location impact. AI recommends classification but never authorizes closure.</p>
+                        </div>
+                      )}
                     </div>
                   </div>
 
