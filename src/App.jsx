@@ -322,12 +322,11 @@ import ReviewDialog from './components/ReviewDialog.jsx';
       const [aiAnalysis, setAiAnalysis] = useState(null);
       const [dashboard, setDashboard] = useState(null);
       const [isSubmitting, setIsSubmitting] = useState(false);
-      const [apiOnline, setApiOnline] = useState(false);
-      const [systemHealth, setSystemHealth] = useState(null);
       const [trackingError, setTrackingError] = useState('');
       const [trackingBusy, setTrackingBusy] = useState(false);
       const [mapFilter, setMapFilter] = useState('All');
       const [trackingQuery, setTrackingQuery] = useState('');
+      const [submittedReportId, setSubmittedReportId] = useState('');
       const [repairRequests, setRepairRequests] = useState([]);
       const [repairForm, setRepairForm] = useState({ complaint_id: '', estimated_price: '', plan: '', estimated_hours: 24 });
       const [adminView, setAdminView] = useState('queue');
@@ -417,9 +416,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
           const liveReports = complaintData.complaints.map(normalizeReport);
           setReportsTruncated(Boolean(complaintData.pagination?.has_more));
           setReports(liveReports);
-          setApiOnline(true);
           setSelectedReport(current => current ? (liveReports.find(report => report.id === current.id) || current) : null);
-          try { setSystemHealth(await api('/system-health')); } catch (_) { setSystemHealth(null); }
           if (knownUser?.role === 'admin') {
             try { setDashboard(await api('/dashboard')); }
             catch (error) { setDashboard(null); showToast(`Dashboard metrics unavailable: ${error.message}`); }
@@ -438,7 +435,6 @@ import ReviewDialog from './components/ReviewDialog.jsx';
             setRepairRequests([]);
           }
         } catch (error) {
-          setApiOnline(false);
           if (authUserRef.current) showToast('Live data is temporarily unavailable. Showing the latest available records.');
         }
       };
@@ -546,7 +542,6 @@ import ReviewDialog from './components/ReviewDialog.jsx';
             severity: analysis.severity,
             description: form.description.trim() || analysis.summary || 'Civic issue shown in uploaded evidence',
           }));
-          setApiOnline(true);
         } catch (error) {
           setAiAnalysis(null);
           setPhotoLocation(null);
@@ -581,11 +576,11 @@ import ReviewDialog from './components/ReviewDialog.jsx';
           await refreshData();
           setSelectedReport(newReport);
           setTrackingQuery(newReport.id);
+          setSubmittedReportId(newReport.id);
           reportSubmissionKeyRef.current = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
           if (created.reporter_verification_token) {
             sessionStorage.setItem(`urbanfix-reporter-${newReport.id}`, created.reporter_verification_token);
           }
-          showToast(`Report ${newReport.id} logged${newReport.needs_review ? ' for human review' : ' and routed successfully'}.`);
           setActiveTab('track');
         } catch (error) {
           showToast(`Submission failed: ${error.message}`);
@@ -598,6 +593,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
         setTrackingError('');
         try {
           const result = await api(`/track/${encodeURIComponent(trackingQuery.trim())}`);
+          setSubmittedReportId('');
           setSelectedReport(normalizeReport(result.complaint || result));
           showToast('Live tracking record loaded.');
         } catch (error) {
@@ -608,6 +604,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
       const openJudgeDemo = () => {
         const demo = reports.find(report => report.status === 'Resolved' || report.fully_verified) || reports[0];
         if (!demo) return showToast('Demo records are still loading. Please try again.');
+        setSubmittedReportId('');
         setTrackingQuery(demo.id);
         setTrackingError('');
         setSelectedReport(demo);
@@ -803,15 +800,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
           ? filteredAdminReports.filter(item => item.status === 'Evidence Uploaded')
           : filteredAdminReports;
 
-      const resolvedReports = reports.filter(item => item.status === 'Resolved' || item.fully_verified).length;
-      const criticalOpenReports = reports.filter(item => item.status !== 'Resolved' && ['Critical','High'].includes(item.severity)).length;
-      const verifiedReports = reports.filter(item => item.fully_verified || ['contractor', 'government'].every(key => item.resolution_approvals?.[key])).length;
-      const landingStats = [
-        { label: 'Reports visible', val: reports.length.toLocaleString(), trend: apiOnline && !reports.some(report=>report.data_label === 'Demo') ? 'Live public records' : 'Clearly labeled demo records', icon: 'map-pinned' },
-        { label: 'Resolved', val: resolvedReports.toLocaleString(), trend: 'Evidence-backed closure', icon: 'badge-check' },
-        { label: 'Priority open', val: criticalOpenReports.toLocaleString(), trend: 'High and critical', icon: 'siren' },
-        { label: 'Fully verified', val: verifiedReports.toLocaleString(), trend: 'Two-party approval', icon: 'shield-check' }
-      ];
+      const featuredReport = reports[0];
 
       return (
         <div className="min-h-screen flex flex-col bg-[#0B0F17] transition-colors duration-200">
@@ -828,18 +817,16 @@ import ReviewDialog from './components/ReviewDialog.jsx';
 
               <nav className="hidden lg:flex min-w-0 items-center gap-1 p-1 rounded-xl bg-slate-900/50 border border-slate-800/80">
                 {[
-                  { id: 'landing', label: 'Platform', icon: 'sparkles' },
+                  { id: 'landing', label: 'Home', icon: 'home' },
                   { id: 'report', label: 'Report Issue', icon: 'camera' },
-                  { id: 'track', label: 'Track Case', icon: 'search' },
-                  { id: 'map', label: 'Public Map', icon: 'map' },
-                  { id: 'community', label: 'Community Tasks', icon: 'hammer' },
-                  { id: 'contractor', label: 'Contractor Hub', icon: 'hard-hat' }
+                  { id: 'track', label: 'Track Report', icon: 'search' },
+                  { id: 'map', label: 'Public Map', icon: 'map' }
                 ].map((tab) => {
                   const isActive = activeTab === tab.id;
                   return (
                     <button
                       key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={() => { if (tab.id === 'track') { setSelectedReport(null); setSubmittedReportId(''); } setActiveTab(tab.id); }}
                       aria-current={isActive ? 'page' : undefined}
                       className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                         isActive 
@@ -860,28 +847,28 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                 </button>
                 <button 
                   onClick={() => setActiveTab('admin')}
-                  className="px-3.5 py-2.5 rounded-lg text-xs font-semibold bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 transition-colors flex items-center gap-1.5"
+                  aria-label="Authority Portal"
+                  className="p-2.5 sm:px-3.5 sm:py-2.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-sky-400 border border-slate-700 transition-colors flex items-center gap-1.5"
                 >
                   <Icon name="shield-alert" className="w-3.5 h-3.5 text-sky-400" />
                   <span className="hidden sm:inline">Authority Portal</span>
-                  <span className="sm:hidden">Admin</span>
                 </button>
               </div>
             </div>
           </header>
 
           {/* MOBILE BOTTOM NAVIGATION */}
-          <nav aria-label="Mobile navigation" className="mobile-nav lg:hidden fixed bottom-0 inset-x-0 z-50 bg-[#070A11] border-t border-slate-800 px-2 pt-2 grid grid-cols-6 shadow-[0_-8px_20px_rgba(0,0,0,0.35)]">
+          <nav aria-label="Mobile navigation" className="mobile-nav lg:hidden fixed bottom-0 inset-x-0 z-50 bg-[#070A11] border-t border-slate-800 px-2 pt-2 grid grid-cols-4 shadow-[0_-8px_20px_rgba(0,0,0,0.35)]">
             {[
               ['landing','home','Home'], ['report','camera','Report'], ['track','search','Track'],
-              ['map','map','Map'], ['community','hammer','Community'], ['contractor','hard-hat','Work']
+              ['map','map','Map']
             ].map(([id, icon, label]) => {
               const isActive = activeTab === id;
               return (
                 <button 
                   key={id} 
                   aria-current={isActive ? 'page' : undefined} 
-                  onClick={() => setActiveTab(id)} 
+                  onClick={() => { if (id === 'track') { setSelectedReport(null); setSubmittedReportId(''); } setActiveTab(id); }}
                   className={`min-w-0 min-h-12 rounded-lg flex flex-col items-center justify-center gap-1 py-1 text-[10px] font-semibold transition-colors ${
                     isActive ? 'text-sky-400 bg-sky-500/15' : 'text-slate-500 hover:text-slate-300'
                   }`}
@@ -912,17 +899,17 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                 <div aria-hidden="true" className="aurora-glow absolute top-0 inset-x-0 h-[600px] pointer-events-none" />
 
                 <section aria-labelledby="hero-title" className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-14 sm:pb-20">
-                  <div className="grid lg:grid-cols-[1.12fr_.88fr] items-center gap-12 lg:gap-16">
+                  <div className="grid lg:grid-cols-[1.05fr_.95fr] items-center gap-12 lg:gap-16">
                     <div className="reveal-up max-w-3xl">
                       <h1 id="hero-title" className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-[-0.035em] text-white leading-[1.08]">
-                        Report what is broken.<br />
+                        See a problem in your area?<br />
                         <span className="text-sky-400">
-                          Verify who fixes it.
+                          Report it here.
                         </span>
                       </h1>
                       
                       <p className="mt-6 text-base sm:text-lg leading-7 sm:leading-8 text-slate-300 max-w-2xl font-normal">
-                        UrbanFix connects citizen photo evidence and location with AI triage, SLA accountability, verified repair proofs, and transparent public consensus.
+                        Take a photo, share the location, and track what happens next. You do not need an account.
                       </p>
 
                       <div className="mt-8 flex flex-col sm:flex-row gap-3.5">
@@ -939,19 +926,12 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                           className="w-full sm:w-auto h-12 px-7 rounded-lg font-semibold border border-slate-700 hover:border-slate-500 text-slate-200 hover:text-white transition-colors flex items-center justify-center gap-2 text-sm"
                         >
                           <Icon name="search" className="w-4 h-4 text-sky-400" />
-                          <span>Track with Case ID</span>
-                        </button>
-                        <button
-                          onClick={openJudgeDemo}
-                          className="w-full sm:w-auto h-12 px-6 rounded-lg font-semibold text-emerald-300 hover:text-emerald-200 transition-colors flex items-center justify-center gap-2 text-sm"
-                        >
-                          <Icon name="play" className="w-4 h-4" />
-                          <span>View Verified Demo</span>
+                          <span>Track a Report</span>
                         </button>
                       </div>
 
                       <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
-                        {['No account needed to file', 'Public SLA & Case ID', '2-step verified closure'].map(item => (
+                        {['No account needed', 'Get a report ID', 'See proof when fixed'].map(item => (
                           <span key={item} className="flex items-center gap-2">
                             <div className="w-4 h-4 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
                               <Icon name="check" className="w-2.5 h-2.5 text-emerald-400" />
@@ -964,93 +944,33 @@ import ReviewDialog from './components/ReviewDialog.jsx';
 
                     <div className="reveal-up-delay relative max-w-xl lg:ml-auto w-full">
                       <div className="relative rounded-2xl glass-panel border border-slate-700/80 p-6 sm:p-7">
-                        <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
-                          <div>
-                            <div className="text-xs text-sky-400 font-semibold">PUBLIC INCIDENT PIPELINE</div>
-                            <div className="mt-1 text-sm font-semibold text-white">4-Stage Accountability Flow</div>
-                          </div>
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold border ${
-                            apiOnline ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                          }`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${apiOnline ? 'bg-emerald-400' : 'bg-amber-400'}`}/>
-                            {apiOnline ? 'LIVE' : 'PREVIEW'}
-                          </span>
+                        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+                          <div className="text-sm font-semibold text-white">A public report</div>
+                          <span className="text-xs text-slate-400">{featuredReport?.data_label === 'Demo' ? 'Example' : 'Recent'}</span>
                         </div>
-
-                        <div className="py-5 space-y-4">
-                          {[
-                            ['camera', 'Citizen Evidence Logged', 'Photo and confirmed location', 'complete'],
-                            ['brain-circuit', 'Gemini Vision AI Triage', 'Severity, duplicates & agency suggested', 'complete'],
-                            ['building-2', 'Operational Assignment', 'Contractor SLA & budget cap locked', 'active'],
-                            ['shield-check', 'Two-Party Verification', 'Contractor proof and authority approval', 'pending']
-                          ].map(([icon, title, detail, state]) => (
-                            <div key={title} className="grid grid-cols-[2.75rem_1fr_auto] gap-3.5 items-center p-2 rounded-xl hover:bg-slate-800/30 transition-colors">
-                              <div className={`w-11 h-11 rounded-2xl flex items-center justify-center border transition-all ${
-                                state === 'complete' 
-                                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400' 
-                                  : state === 'active' 
-                                  ? 'bg-sky-500/20 border-sky-500/50 text-sky-300'
-                                  : 'bg-slate-950/60 border-slate-800 text-slate-500'
-                              }`}>
-                                <Icon name={icon} className="w-5 h-5" />
-                              </div>
+                        {featuredReport && (
+                          <div className="py-5">
+                            <div className="flex items-start justify-between gap-4">
                               <div>
-                                <div className="text-xs sm:text-sm font-semibold text-slate-100">{title}</div>
-                                <div className="text-[11px] text-slate-400 leading-snug">{detail}</div>
+                                <h2 className="text-base font-semibold text-white">{featuredReport.title}</h2>
+                                <p className="mt-1 text-sm text-slate-400">{featuredReport.location}</p>
                               </div>
-                              <div className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
-                                state === 'complete' 
-                                  ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' 
-                                  : state === 'active' 
-                                  ? 'text-sky-300 bg-sky-500/15 border-sky-500/40'
-                                  : 'text-slate-500 bg-slate-900 border-slate-800'
-                              }`}>
-                                {state === 'complete' ? 'DONE' : state === 'active' ? 'IN PROGRESS' : 'PENDING'}
-                              </div>
+                              <span className="shrink-0 rounded-full border border-slate-700 px-2.5 py-1 text-xs text-slate-300">{featuredReport.status}</span>
                             </div>
-                          ))}
-                        </div>
+                          </div>
+                        )}
 
                         <button 
                           onClick={() => setActiveTab('map')} 
                           className="w-full min-h-12 rounded-xl border border-slate-700 bg-slate-900/60 hover:bg-slate-800/80 hover:border-sky-500/40 text-xs sm:text-sm font-semibold text-slate-200 transition-all flex items-center justify-center gap-2 shadow-sm"
                         >
                           <Icon name="map-pin" className="w-4 h-4 text-sky-400" />
-                          <span>Open Live City Incident Map</span>
+                          <span>View public reports</span>
                         </button>
                       </div>
                     </div>
                   </div>
 
-                  {/* PLATFORM STATS GRID */}
-                  <div aria-label="Platform activity metrics" className="mt-14 sm:mt-16 grid grid-cols-2 lg:grid-cols-4 border-y border-slate-800 divide-x divide-slate-800">
-                    {landingStats.map((stat) => (
-                      <div key={stat.label} className="px-4 py-5 sm:px-6">
-                        <div className="flex items-center justify-between text-slate-400">
-                          <span className="text-xs font-semibold tracking-tight">{stat.label}</span>
-                        </div>
-                        <div className="mt-2 text-3xl font-bold tracking-tight text-white font-mono">{stat.val}</div>
-                        <div className="mt-1 text-[11px] text-slate-400 font-mono flex items-center gap-1">
-                          <span className="text-emerald-400">●</span> {stat.trend}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div aria-label="System transparency" className="mt-5 rounded-2xl border border-slate-800 bg-slate-950/55 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5 text-[11px] font-mono">
-                    <span className="text-slate-400 font-bold">SYSTEM TRANSPARENCY</span>
-                    {[
-                      ['API', apiOnline ? 'Connected' : 'Preview', apiOnline],
-                      ['AI', systemHealth?.ai?.mode || 'Deterministic fallback', systemHealth?.ai?.status === 'ok'],
-                      ['Database', systemHealth?.database?.mode || 'Loading', systemHealth?.database?.status === 'ok'],
-                      ['Privacy', 'Reporter identity hidden', true],
-                    ].map(([label, value, healthy]) => (
-                      <span key={label} className="flex items-center gap-1.5 text-slate-300">
-                        <span className={`w-1.5 h-1.5 rounded-full ${healthy ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                        <strong className="text-slate-200">{label}:</strong> {value}
-                      </span>
-                    ))}
-                  </div>
                 </section>
 
                 {/* 4-STEP ACCOUNTABLE PIPELINE SECTION */}
@@ -1059,19 +979,18 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                     <div className="max-w-2xl mb-10">
                       <div className="text-xs text-sky-400 font-semibold uppercase">How it works</div>
                       <h2 id="workflow-title" className="mt-3 text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                        Simple for citizens. Structured for authorities.
+                        Report. Track. Verify.
                       </h2>
                       <p className="mt-3 text-sm sm:text-base leading-relaxed text-slate-400">
-                        Every incident creates a clear trail from citizen report to contractor evidence and authority approval.
+                        A simple process, with a clear record at every step.
                       </p>
                     </div>
 
-                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    <div className="grid sm:grid-cols-3 gap-5">
                       {[
-                        { step: '01', icon: 'camera', title: 'Capture Evidence', desc: 'Upload photo with auto-detected GPS or choose exact map coordinates. AI prepares the preliminary triage.' },
-                        { step: '02', icon: 'brain-circuit', title: 'AI Classification', desc: 'Gemini Vision assigns category, severity score, duplicate detection, and department routing with confidence scores.' },
-                        { step: '03', icon: 'clipboard-check', title: 'Operational Assignment', desc: 'Authorities assign approved contractors or eligible supervised community youth cleanup teams with fixed SLAs.' },
-                        { step: '04', icon: 'shield-check', title: 'Verified Closure', desc: 'Contractor evidence and authority review close the issue. Citizens need no account.' }
+                        { step: '01', title: 'Report', desc: 'Take or upload a photo, add the location, and briefly describe the problem.' },
+                        { step: '02', title: 'Track', desc: 'Save your report ID and check progress whenever you need to.' },
+                        { step: '03', title: 'Verify', desc: 'See the repair evidence and whether the resolution has been confirmed.' }
                       ].map((item) => (
                         <article key={item.step} className="border-t border-slate-700 pt-5 flex flex-col justify-between">
                           <div>
@@ -1093,21 +1012,21 @@ import ReviewDialog from './components/ReviewDialog.jsx';
             {activeTab === 'report' && (
               <div className="max-w-3xl mx-auto px-4 py-10 sm:py-14">
                 {/* STEPPER HEADER */}
-                <div className="mb-8 p-5 rounded-3xl glass-panel border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+                <div className="mb-8 border-b border-slate-800 pb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">Report a Civic Problem</h1>
-                    <p className="text-xs text-slate-400 mt-0.5">Submit photo and confirmed coordinates for AI routing and tracking.</p>
+                    <p className="text-sm text-slate-400 mt-1">Add a photo, location, and a short description.</p>
                   </div>
                   <div className="flex items-center gap-2 text-xs font-mono">
                     {[
-                      { step: 1, label: 'Evidence' },
-                      { step: 2, label: 'AI Review' },
-                      { step: 3, label: 'Submit' }
+                      { step: 1, label: 'Photo' },
+                      { step: 2, label: 'Details' },
+                      { step: 3, label: 'Done' }
                     ].map((s, idx) => (
                       <React.Fragment key={s.step}>
                         <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-all ${
                           reportStep === s.step 
-                            ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 font-bold shadow-glow-sky' 
+                            ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 font-bold'
                             : reportStep > s.step 
                             ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 font-semibold' 
                             : 'bg-slate-900/60 border-slate-800 text-slate-500'
@@ -1125,20 +1044,18 @@ import ReviewDialog from './components/ReviewDialog.jsx';
 
                 {/* STEP 1: PHOTO EVIDENCE INTAKE */}
                 {reportStep === 1 && (
-                  <div className="glass-panel border border-slate-800 rounded-3xl p-6 sm:p-10 text-center space-y-6 shadow-2xl reveal-up">
-                    <div className="border-2 border-dashed border-slate-700/80 hover:border-sky-500/60 rounded-3xl p-8 sm:p-14 transition-all bg-slate-950/40 flex flex-col items-center justify-center space-y-5">
-                      <div className="w-20 h-20 rounded-3xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 shadow-glow-sky group-hover:scale-105 transition-transform">
-                        <Icon name="camera" className="w-10 h-10 stroke-[2]" />
-                      </div>
+                  <div className="glass-panel border border-slate-800 rounded-2xl p-5 sm:p-8 text-center reveal-up">
+                    <div className="border-2 border-dashed border-slate-700 hover:border-sky-500 rounded-xl p-8 sm:p-12 transition-colors flex flex-col items-center justify-center space-y-5">
+                      <Icon name="camera" className="w-10 h-10 text-sky-400" />
                       <div className="max-w-md">
-                        <h3 className="text-xl font-bold text-white tracking-tight">Upload Incident Evidence</h3>
-                        <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                          Take a live photo or upload from camera roll. AI will immediately analyze problem type, depth, and duplicate reports.
+                        <h3 className="text-xl font-bold text-white tracking-tight">Add a photo of the problem</h3>
+                        <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+                          A clear photo helps the responsible team understand what needs fixing.
                         </p>
                       </div>
                       
                       <div className="flex flex-col items-center gap-3 w-full sm:w-auto">
-                        <label className="cursor-pointer w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 font-bold text-sm transition-all shadow-xl shadow-sky-500/25 flex items-center justify-center gap-2">
+                        <label className="cursor-pointer w-full sm:w-auto px-8 py-3.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm transition-colors flex items-center justify-center gap-2">
                           <Icon name="upload-cloud" className="w-4 h-4 text-slate-950" />
                           <span>Select or Take Photo</span>
                           <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handlePhotoUpload} className="hidden" />
@@ -1155,19 +1072,19 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                           }} 
                           className="text-xs text-slate-400 hover:text-sky-400 underline underline-offset-4 transition-colors"
                         >
-                          Continue without photo (requires manual review)
+                          I cannot add a photo
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2 text-[10px] font-mono text-slate-500 pt-2">
-                        <span>JPEG</span> · <span>PNG</span> · <span>WEBP</span> · <span>MAX 4MB</span>
+                      <div className="text-xs text-slate-500 pt-2">
+                        JPEG, PNG or WebP · Up to 4 MB
                       </div>
                     </div>
 
                   </div>
                 )}
 
-                {/* STEP 2: AI VISION & GEOSPATIAL INTELLIGENCE */}
+                {/* STEP 2: REPORT DETAILS */}
                 {reportStep === 2 && (
                   <div className="glass-panel border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-7 shadow-2xl reveal-up">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
@@ -1185,9 +1102,9 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                                 <div className="ai-laser-beam"></div>
                                 <div className="ai-laser-grid"></div>
                                 <div className="absolute bottom-3 inset-x-3 z-30 bg-slate-950/90 backdrop-blur-md border border-sky-500/40 rounded-xl p-2.5 text-center shadow-lg">
-                                  <div className="text-xs font-bold text-sky-300 font-mono flex items-center justify-center gap-2">
+                                  <div className="text-xs font-bold text-sky-300 flex items-center justify-center gap-2">
                                     <Icon name="scan" className="w-4 h-4 text-sky-400 animate-spin" />
-                                    Analyzing photo…
+                                    Checking photo…
                                   </div>
                                 </div>
                               </>
@@ -1206,47 +1123,32 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                       <div className="flex flex-col justify-between space-y-4">
                         {isAnalyzing ? (
                           <div className="h-64 flex flex-col items-center justify-center space-y-4 py-8 glass-card rounded-2xl border border-sky-500/20">
-                            <Icon name="sparkles" className="w-10 h-10 text-sky-400 animate-pulse" />
+                            <Icon name="scan" className="w-8 h-8 text-sky-400 animate-spin" />
                             <div className="text-center px-4">
-                              <div className="text-sm font-bold text-white">Gemini Vision AI Triage</div>
-                              <div className="text-xs font-mono text-slate-400 mt-1">Classifying severity, category & duplicate incident clusters...</div>
+                              <div className="text-sm font-bold text-white">Checking your photo</div>
+                              <div className="text-xs text-slate-400 mt-1">We are identifying the type of problem.</div>
                             </div>
                           </div>
                         ) : (
                           <div className="space-y-3.5">
-                            {/* AI Summary Quote */}
-                            <div className="glass-card border border-sky-500/30 p-4 rounded-2xl bg-sky-950/20">
-                              <div className="text-[10px] text-sky-400 font-mono font-bold flex items-center gap-1.5">
-                                <Icon name="sparkles" className="w-3.5 h-3.5 text-sky-400" />
-                                AI VISION ASSESSMENT
-                              </div>
+                            <div className="border-b border-slate-800 pb-4">
+                              <div className="text-xs text-sky-400 font-semibold">Suggested description</div>
                               <p className="text-xs sm:text-sm font-medium text-slate-100 mt-1.5 leading-snug">
-                                “{aiAnalysis?.summary || 'Evidence preview ready. The final AI assessment will be confirmed on submission.'}”
+                                {aiAnalysis?.summary || 'Your photo is ready. Add the location and a short description below.'}
                               </p>
                             </div>
 
-                            {/* Signal Badges Grid */}
-                            <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                              <div className="glass-card p-3 rounded-xl border border-slate-800">
-                                <span className="text-[10px] text-slate-400 block">CATEGORY</span>
+                            <div className="grid grid-cols-2 gap-4 text-sm">
+                              <div>
+                                <span className="text-xs text-slate-400 block">Issue type</span>
                                 <span className="text-white font-bold truncate block mt-0.5">{aiAnalysis?.category || reportForm.category}</span>
                               </div>
-                              <div className="glass-card p-3 rounded-xl border border-slate-800">
-                                <span className="text-[10px] text-slate-400 block">SEVERITY</span>
+                              <div>
+                                <span className="text-xs text-slate-400 block">Urgency</span>
                                 <span className={`font-bold block mt-0.5 ${
                                   (aiAnalysis?.severity || reportForm.severity) === 'Critical' ? 'text-red-400' : 'text-amber-400'
                                 }`}>
                                   {aiAnalysis?.severity || reportForm.severity}
-                                </span>
-                              </div>
-                              <div className="glass-card p-3 rounded-xl border border-slate-800">
-                                <span className="text-[10px] text-slate-400 block">DEPARTMENT ROUTING</span>
-                                <span className="text-sky-400 font-semibold truncate block mt-0.5">{aiAnalysis?.department || 'Civil Works'}</span>
-                              </div>
-                              <div className="glass-card p-3 rounded-xl border border-slate-800">
-                                <span className="text-[10px] text-slate-400 block">AI CONFIDENCE</span>
-                                <span className={`font-bold block mt-0.5 ${aiAnalysis?.confidence < 0.7 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                                  {aiAnalysis ? `${Math.round(aiAnalysis.confidence * 100)}%` : 'Pending'}
                                 </span>
                               </div>
                             </div>
@@ -1270,7 +1172,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                             <div>
                               <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5 font-mono">
                                 <Icon name="map-pin" className="w-4 h-4 text-emerald-400" />
-                                PHOTO LOCATION AVAILABLE
+                                Location found in photo
                               </div>
                               <div className="text-[11px] text-slate-300 mt-1 font-mono">
                                 {photoLocation.latitude.toFixed(5)}, {photoLocation.longitude.toFixed(5)}
@@ -1282,7 +1184,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                               onClick={usePhotoLocation} 
                               className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-all shadow-md"
                             >
-                              Use Photo GPS
+                              Use this location
                             </button>
                           </div>
                         )}
@@ -1290,7 +1192,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                         {/* LOCATION PICKER & ADDRESS INPUT */}
                         <div>
                           <label className="block text-xs font-mono text-slate-400 mb-1.5 font-semibold">
-                            Location & Street Coordinates <span className="text-sky-400">*</span>
+                            Where is the problem? <span className="text-sky-400">*</span>
                           </label>
                           <div className="flex items-center gap-2 glass-input rounded-xl px-3.5 py-2.5 text-sm">
                             <Icon name="map-pin" className="w-4 h-4 text-sky-400 shrink-0" />
@@ -1308,7 +1210,7 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                                 reportForm.locationSource === 'device_gps' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25'
                               }`}
                             >
-                              {reportForm.locationSource === 'device_gps' ? '✓ GPS LOCKED' : 'USE DEVICE GPS'}
+                              {reportForm.locationSource === 'device_gps' ? '✓ Location added' : 'Use my location'}
                             </button>
                           </div>
 
@@ -1319,11 +1221,11 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                               className="text-xs text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1 transition-colors"
                             >
                               <Icon name={showLocationMap ? 'chevron-up' : 'map'} className="w-3.5 h-3.5" />
-                              {showLocationMap ? 'Hide Map Picker' : 'Choose Exact Point on Map'}
+                              {showLocationMap ? 'Hide map' : 'Choose on map'}
                             </button>
                             {reportForm.locationSource && (
                               <span className="text-[10px] font-mono text-emerald-400">
-                                Source: {reportForm.locationSource.replace('_', ' ')}
+                                Location added
                               </span>
                             )}
                           </div>
@@ -1338,13 +1240,13 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                         {/* PRIVATE REPORTER CONTACT */}
                         <div>
                           <label className="block text-xs font-mono text-slate-400 mb-1.5 font-semibold">
-                            Reporter Contact for Resolution Confirmation (Optional)
+                            Phone or email <span className="font-normal">(optional)</span>
                           </label>
                           <input 
                             type="text" 
                             value={reportForm.reporterContact} 
                             onChange={e => setReportForm({...reportForm, reporterContact: e.target.value})} 
-                            placeholder="Email or phone — private token for closing case" 
+                            placeholder="For updates about this report"
                             className="w-full glass-input rounded-xl p-3 text-xs sm:text-sm focus:outline-none" 
                           />
                         </div>
@@ -1352,13 +1254,13 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                         {/* DESCRIPTION */}
                         <div>
                           <label className="block text-xs font-mono text-slate-400 mb-1.5 font-semibold">
-                            Incident Summary & Details <span className="text-sky-400">*</span>
+                            What happened? <span className="text-sky-400">*</span>
                           </label>
                           <textarea 
                             rows={3}
                             value={reportForm.description}
                             onChange={(e) => setReportForm({...reportForm, description: e.target.value})}
-                            placeholder="Provide details about the issue..."
+                            placeholder="Briefly describe the problem"
                             className="w-full glass-input rounded-xl p-3 text-xs sm:text-sm focus:outline-none"
                           />
                         </div>
@@ -1369,21 +1271,21 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                             onClick={() => setReportStep(1)} 
                             className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-400 hover:text-white transition-colors"
                           >
-                            ← Re-take Photo
+                            ← Change photo
                           </button>
                           <button 
                             onClick={handleFinalSubmit}
                             disabled={isSubmitting || (aiAnalysis?.is_civic_issue === false && aiAnalysis?.confidence >= 0.75)}
-                            className="px-7 py-3.5 rounded-2xl text-xs sm:text-sm font-bold bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:opacity-50 text-slate-950 flex items-center gap-2 shadow-xl shadow-sky-500/25 transition-all"
+                            className="px-7 py-3.5 rounded-lg text-sm font-bold bg-sky-400 hover:bg-sky-300 disabled:opacity-50 text-slate-950 flex items-center gap-2 transition-colors"
                           >
                             {isSubmitting ? (
                               <>
                                 <Icon name="refresh-cw" className="w-4 h-4 animate-spin text-slate-950" />
-                                <span>Logging Case...</span>
+                                <span>Submitting…</span>
                               </>
                             ) : (
                               <>
-                                <span>Submit & Get Tracking ID</span>
+                                <span>Submit report</span>
                                 <Icon name="arrow-right" className="w-4 h-4 text-slate-950" />
                               </>
                             )}
@@ -1397,18 +1299,37 @@ import ReviewDialog from './components/ReviewDialog.jsx';
             )}
 
             {/* 3. TRACK REPORT & BEFORE/AFTER INTERACTIVE SLIDER */}
-            {activeTab === 'track' && !selectedReport && (
-              <div className="max-w-xl mx-auto px-4 py-16">
-                <div className="rounded-3xl glass-panel border border-slate-800 p-8 text-center space-y-4 shadow-2xl reveal-up">
-                  <div className="w-14 h-14 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 mx-auto shadow-glow-sky">
-                    <Icon name="search" className="w-7 h-7" />
+            {activeTab === 'track' && submittedReportId && (
+              <div className="max-w-xl mx-auto px-4 py-12 sm:py-16">
+                <section aria-labelledby="report-success-title" className="glass-panel border border-emerald-500/30 rounded-2xl p-6 sm:p-8 text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+                    <Icon name="check" className="h-6 w-6" />
                   </div>
-                  <h1 className="text-2xl font-extrabold text-white tracking-tight">Track a Civic Incident</h1>
-                  <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
-                    Enter the case ID (e.g. CP-88412) to inspect real-time SLA progress, AI classification, and verified resolution proofs.
+                  <h1 id="report-success-title" className="mt-5 text-2xl font-bold text-white">Report submitted</h1>
+                  <p className="mt-2 text-sm text-slate-400">Save this report ID. You can use it to check progress anytime.</p>
+                  <div className="mt-6 rounded-xl border border-slate-700 bg-slate-950 px-4 py-5">
+                    <div className="text-xs text-slate-400">Your report ID</div>
+                    <div className="mt-1 font-mono text-2xl font-bold text-sky-400">{submittedReportId}</div>
+                  </div>
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    <button onClick={() => { navigator.clipboard?.writeText(submittedReportId); showToast('Report ID copied.'); }} className="min-h-12 rounded-lg border border-slate-700 px-5 text-sm font-semibold text-slate-200 hover:border-slate-500">Copy report ID</button>
+                    <button onClick={() => setSubmittedReportId('')} className="min-h-12 rounded-lg bg-sky-400 px-5 text-sm font-bold text-slate-950 hover:bg-sky-300">Track this report</button>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {activeTab === 'track' && !submittedReportId && !selectedReport && (
+              <div className="max-w-xl mx-auto px-4 py-16">
+                <div className="rounded-2xl glass-panel border border-slate-800 p-6 sm:p-8 space-y-4 reveal-up">
+                  <h1 className="text-2xl font-bold text-white tracking-tight">Track a Report</h1>
+                  <p className="text-sm text-slate-400 max-w-sm leading-relaxed">
+                    Enter your report ID to see its current status and latest update.
                   </p>
-                  <div className="flex gap-2.5 mt-5">
+                  <label htmlFor="tracking-id" className="block text-sm font-semibold text-slate-200">Report ID</label>
+                  <div className="flex flex-col sm:flex-row gap-2.5 mt-2">
                     <input 
+                      id="tracking-id"
                       value={trackingQuery} 
                       onChange={e => setTrackingQuery(e.target.value)} 
                       onKeyDown={e => e.key === 'Enter' && trackById()} 
@@ -1418,32 +1339,32 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                     <button 
                       onClick={trackById} 
                       disabled={trackingBusy}
-                      className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-slate-950 font-bold text-sm shadow-lg shadow-sky-500/25 transition-all"
+                      className="px-6 py-3 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm transition-colors"
                     >
                       {trackingBusy ? 'Finding…' : 'Track'}
                     </button>
                   </div>
                   {trackingError && <div role="alert" className="text-xs text-red-300 rounded-xl border border-red-500/30 bg-red-500/10 p-3">{trackingError}</div>}
-                  <button onClick={openJudgeDemo} className="text-xs font-semibold text-emerald-300 hover:text-emerald-200 inline-flex items-center gap-1.5">
-                    <Icon name="play" className="w-3.5 h-3.5" /> View a verified demo case
+                  <button onClick={openJudgeDemo} className="text-sm font-semibold text-sky-300 hover:text-sky-200 inline-flex items-center gap-1.5">
+                    View an example report
                   </button>
                 </div>
               </div>
             )}
 
-            {activeTab === 'track' && selectedReport && (
+            {activeTab === 'track' && !submittedReportId && selectedReport && (
               <div className="max-w-5xl mx-auto px-4 py-8 sm:py-12 space-y-8 reveal-up">
                 {/* INCIDENT HEADER CARD */}
                 <div className="glass-panel border border-slate-800/80 rounded-3xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-2xl">
                   <div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="text-2xl font-extrabold font-mono text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-cyan-300">
+                      <span className="text-2xl font-bold font-mono text-sky-400">
                         {selectedReport.id}
                       </span>
                       <span className={`px-3 py-1 rounded-full text-xs font-mono font-bold border ${
                         selectedReport.status === 'Resolved' 
                           ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40' 
-                          : 'bg-amber-500/15 text-amber-400 border-amber-500/40 animate-pulse'
+                          : 'bg-amber-500/15 text-amber-400 border-amber-500/40'
                       }`}>
                         {selectedReport.status}
                       </span>
@@ -1454,12 +1375,6 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                       </span>
                     </div>
 
-                    {selectedReport.incident_id && (
-                      <div className="text-[11px] font-mono text-slate-400 mt-1 flex items-center gap-1.5">
-                        <Icon name="git-merge" className="w-3.5 h-3.5 text-sky-400" />
-                        Incident Cluster: <strong className="text-slate-200">{selectedReport.incident_id}</strong>
-                      </div>
-                    )}
                     <h1 className="text-xl font-bold text-white mt-2 tracking-tight">{selectedReport.title}</h1>
                     <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-1 font-sans">
                       <Icon name="map-pin" className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -1502,16 +1417,15 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                     <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
                       <h2 className="text-xs font-bold text-sky-400 uppercase tracking-widest font-mono flex items-center gap-2">
                         <Icon name="clock" className="w-4 h-4 text-sky-400" />
-                        PROGRESS TIMELINE
+                        Report progress
                       </h2>
-                      <span className="text-[10px] font-mono text-slate-400">SLA Active</span>
                     </div>
                     
                     <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-slate-800">
                       {selectedReport.timeline.map((item, idx) => (
                         <div key={idx} className="relative">
                           <div className={`absolute -left-6 top-1 w-3.5 h-3.5 rounded-full border-2 transition-all ${
-                            item.done ? 'bg-sky-400 border-slate-950 shadow-glow-sky' : 'bg-slate-950 border-slate-700'
+                            item.done ? 'bg-sky-400 border-slate-950' : 'bg-slate-950 border-slate-700'
                           }`} />
                           <div className="text-xs font-bold text-slate-100">{item.step}</div>
                           <div className="text-[11px] font-mono text-slate-400 mt-0.5">{item.time}</div>
@@ -1521,19 +1435,20 @@ import ReviewDialog from './components/ReviewDialog.jsx';
                     </div>
 
                     <div className="border-t border-slate-800/80 pt-4 space-y-3">
-                      <div className="text-xs text-slate-400 font-mono">Assigned Department</div>
+                      <div className="text-xs text-slate-400">Responsible team</div>
                       <div className="glass-card p-3 rounded-xl text-xs font-semibold text-slate-200 flex items-center gap-2 border border-slate-800">
                         <Icon name="building-2" className="w-4 h-4 text-sky-400" />
                         <span>{selectedReport.department}</span>
                       </div>
                       {selectedReport.priority_score != null && (
-                        <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3">
+                        <details className="rounded-xl border border-slate-800 p-3">
+                          <summary className="cursor-pointer text-xs font-semibold text-slate-300">Why this priority?</summary>
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-slate-200">Explainable priority</span>
+                            <span className="mt-2 font-bold text-slate-200">Priority</span>
                             <span className="font-mono font-extrabold text-sky-300">{selectedReport.priority_score}/100</span>
                           </div>
-                          <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">Deterministic rules combine severity, citizen signals, waiting time, safety, and location impact. AI recommends classification but never authorizes closure.</p>
-                        </div>
+                          <p className="mt-1.5 text-xs leading-relaxed text-slate-400">Based on urgency, how many people reported it, how long it has waited, and location safety.</p>
+                        </details>
                       )}
                     </div>
                   </div>
@@ -1746,9 +1661,9 @@ import ReviewDialog from './components/ReviewDialog.jsx';
               <div className="max-w-7xl mx-auto px-4 py-8 sm:py-10 space-y-6 reveal-up">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel border border-slate-800 p-5 sm:p-6 rounded-3xl shadow-xl">
                   <div>
-                    <div className="text-[10px] font-mono tracking-widest text-sky-400 font-bold uppercase">GEOSPATIAL INCIDENT GRID</div>
-                    <h1 className="text-xl sm:text-2xl font-extrabold text-white mt-1 tracking-tight">Public Civic Intelligence Map</h1>
-                    <p className="text-xs text-slate-400 mt-0.5">Geographical density of incident reports across municipal sectors with live resolution status.</p>
+                    <div className="text-xs text-sky-400 font-semibold uppercase">Public reports</div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-white mt-1 tracking-tight">Issues near you</h1>
+                    <p className="text-sm text-slate-400 mt-1">Select a marker to see the problem and its current status.</p>
                   </div>
                   
                   <div className="flex items-center gap-2 flex-wrap">
@@ -2519,11 +2434,15 @@ import ReviewDialog from './components/ReviewDialog.jsx';
 
           {/* FOOTER */}
           <footer className="border-t border-slate-800/80 bg-slate-950 py-6 mb-16 lg:mb-0">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-center text-xs text-slate-400">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center"><Icon name="activity" className="w-3.5 h-3.5 text-slate-950" /></div>
+                <div className="w-6 h-6 rounded-lg bg-sky-400 flex items-center justify-center"><Icon name="activity" className="w-3.5 h-3.5 text-slate-950" /></div>
                 <span className="text-slate-200 font-bold">UrbanFix</span>
-                <span>· Transparent civic reporting and verification</span>
+                <span>· Report, track, verify</span>
+              </div>
+              <div className="flex items-center gap-4">
+                <button onClick={() => setActiveTab('community')} className="hover:text-white">Community cleanup</button>
+                <button onClick={() => setActiveTab('contractor')} className="hover:text-white">Contractor portal</button>
               </div>
             </div>
           </footer>
