@@ -40,7 +40,7 @@ test('closes with Escape and restores focus', () => {
   trigger.focus();
   const { unmount } = render(<ReviewDialog report={report} onClose={close} onConfirm={() => {}} busy={false} />);
 
-  fireEvent.keyDown(document, { key: 'Escape' });
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
   expect(close).toHaveBeenCalledOnce();
   unmount();
   expect(trigger).toHaveFocus();

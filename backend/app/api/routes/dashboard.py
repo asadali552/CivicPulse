@@ -11,10 +11,11 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 @router.get("")
 async def dashboard_overview(_admin: dict = Depends(require_admin)):
-    complaints = await civic_repo.list_all("complaints")
+    query = {"data_label": {"$ne": "Demo"}} if settings.environment == "production" else {}
+    complaints = await civic_repo.list_page("complaints", query=query, limit=500, sort=[("created_at", -1)])
     offers = await civic_repo.list_all("offers")
     stats = build_dashboard_stats(complaints, offers)
-    aggregate = await civic_repo.aggregate_complaint_counts()
+    aggregate = await civic_repo.aggregate_complaint_counts(query)
     if aggregate:
         totals = aggregate["totals"]
         stats.update({
@@ -31,16 +32,17 @@ async def dashboard_overview(_admin: dict = Depends(require_admin)):
     insight = await generate_governance_insight(stats)
     return {
         "stats": stats,
-        "priority_queue": sorted(complaints, key=lambda item: item["priority_score"], reverse=True)[:10],
+        "detail_sample_limit": 500,
+        "priority_queue": sorted(complaints, key=lambda item: item.get("priority_score", 0), reverse=True)[:10],
         "map_markers": [
             {
                 "complaint_id": item["complaint_id"],
-                "area": item["location"]["area"],
-                "latitude": item["location"].get("latitude"),
-                "longitude": item["location"].get("longitude"),
-                "severity": item["severity"],
-                "priority_score": item["priority_score"],
-                "status": item["status"],
+                "area": (item.get("location") or {}).get("area"),
+                "latitude": (item.get("location") or {}).get("latitude"),
+                "longitude": (item.get("location") or {}).get("longitude"),
+                "severity": item.get("severity"),
+                "priority_score": item.get("priority_score"),
+                "status": item.get("status"),
                 "safety_flag": item.get("safety_flag", False),
                 "hotspot_warning": item.get("hotspot_warning", False),
             }

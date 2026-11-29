@@ -2,6 +2,7 @@ from collections import Counter
 
 from fastapi import APIRouter
 
+from app.core.config import settings
 from app.db.repository import civic_repo
 from app.services.analytics.calculations import build_dashboard_stats
 
@@ -10,10 +11,9 @@ router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
 @router.get("")
 async def analytics_overview():
-    complaints = await civic_repo.list_all("complaints")
-    offers = await civic_repo.list_all("offers")
-
-    aggregate = await civic_repo.aggregate_complaint_counts()
+    query = {"data_label": {"$ne": "Demo"}} if settings.environment == "production" else {}
+    complaints = await civic_repo.list_page("complaints", query=query, limit=500, sort=[("created_at", -1)])
+    aggregate = await civic_repo.aggregate_complaint_counts(query)
 
     categories = Counter(item.get("category", "Other") for item in complaints)
     severities = Counter(item.get("severity", "Medium") for item in complaints)
@@ -22,7 +22,15 @@ async def analytics_overview():
     channels = Counter(item.get("channel", "Portal") for item in complaints)
     resolved = sum(1 for item in complaints if item.get("status") == "Resolved")
     active = max(len(complaints) - resolved, 0)
-    dashboard_stats = build_dashboard_stats(complaints, offers)
+    if aggregate:
+        offer_count = aggregate["offers_sent"]
+    else:
+        offer_query = {}
+        if query:
+            eligible_ids = [row["complaint_id"] async for row in civic_repo.stream("complaints", query)]
+            offer_query = {"complaint_id": {"$in": eligible_ids}}
+        offer_count = await civic_repo.count("offers", offer_query)
+    dashboard_stats = build_dashboard_stats(complaints, [])
 
     if aggregate:
         totals = aggregate["totals"]
@@ -51,7 +59,8 @@ async def analytics_overview():
         "area_hotspots": area_hotspots,
         "resolved_vs_active": {"resolved": resolved, "active": active},
         "duplicate_reports": aggregate["totals"].get("duplicates", 0) if aggregate else sum(max(item.get("duplicate_count", 1) - 1, 0) for item in complaints),
-        "offers_sent": aggregate["offers_sent"] if aggregate else len(offers),
+        "offers_sent": offer_count,
+        "accountability_sample_limit": 500,
         "accountability": dashboard_stats["accountability"],
         "methodology": dashboard_stats["methodology"],
     }

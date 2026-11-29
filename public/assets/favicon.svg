@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="UrbanFix logo">
-  <defs><linearGradient id="g" x1="128" y1="896" x2="896" y2="128" gradientUnits="userSpaceOnUse"><stop stop-color="#0EA5E9"/><stop offset="1" stop-color="#2563EB"/></linearGradient></defs>
-  <rect x="48" y="48" width="928" height="928" rx="252" fill="url(#g)"/>
-  <path d="M270 284v268c0 151 91 234 230 234 86 0 155-32 196-91" fill="none" stroke="#07111F" stroke-width="104" stroke-linecap="round"/>
-  <path d="m492 568 118 112 188-246" fill="none" stroke="#F8FAFC" stroke-width="92" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="UrbanFix">
+  <path fill="#C5EB65" d="M2 14C2 7 10 2 17 2h1v36c0 10 9 13 18 6 8-6 17-9 26-9V3a1 1 0 0 0-1-1C51 2 43 7 43 14v22l-9 8C21 58 7 57 2 45Z"/>
+  <path fill="#101E2B" d="M20 30h8v13l-4 3c-2 0-4-2-4-4Zm10-8 5-8 3 7v18l-8 4Zm10 3h10v10l-10 3Z"/>
+  <path fill="#fff" d="M22 32h2v2h-2zm3 0h2v2h-2zm-3 4h2v2h-2zm3 0h2v2h-2z"/>
+  <path fill="#C5EB65" d="M42 27h2v2h-2zm4 0h2v2h-2zm-4 4h2v2h-2zm4 0h2v2h-2z"/>
+  <path fill="#236126" d="M2 44c5 8 13 10 27 5-7 6-13 7-18 7-4-3-7-7-9-12Z"/>
+  <path fill="#367C25" d="M15 57c15-2 22-18 47-19-3 15-15 24-30 24-6 0-12-2-17-5Z"/>
+  <path fill="#75AD22" d="M15 57c15-2 22-18 47-19-17 4-28 19-47 19Z"/>
 </svg>

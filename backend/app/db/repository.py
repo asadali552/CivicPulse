@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
 import secrets
+import time
 
 from app.core.config import settings
+from app.db.phase71 import UNIQUE_KEYS, ensure_indexes, matches
 
 try:
     from motor.motor_asyncio import AsyncIOMotorClient
@@ -39,6 +42,9 @@ class CivicRepository:
         self.db = None
         self.use_memory = True
         self.connection_error = None
+        self.memory_lock = None
+        self.memory_loop = None
+        self.storage_checked_at = float("-inf")
         self.memory = {
             "complaints": [],
             "contractors": [],
@@ -53,6 +59,8 @@ class CivicRepository:
             "webhook_events": [],
             "report_owners": [],
             "discussion_votes": [],
+            "rate_buckets": [],
+            **{name: [] for name in UNIQUE_KEYS},
         }
 
     async def connect(self) -> None:
@@ -67,9 +75,17 @@ class CivicRepository:
             self.client = AsyncIOMotorClient(
                 settings.mongo_uri,
                 serverSelectionTimeoutMS=10000,
+                connectTimeoutMS=5000,
+                socketTimeoutMS=15000,
+                maxPoolSize=30,
+                waitQueueTimeoutMS=3000,
                 tz_aware=True,
             )
             await self.client.admin.command("ping")
+            if settings.environment == "production":
+                topology = await self.client.admin.command("hello")
+                if not topology.get("setName") and topology.get("msg") != "isdbgrid":
+                    raise RuntimeError("A transaction-capable MongoDB deployment is required")
             self.db = self.client[settings.mongo_db_name]
             await self.db.users.create_index("email", unique=True)
             await self.db.sessions.create_index("token_hash", unique=True)
@@ -90,13 +106,16 @@ class CivicRepository:
             await self.db.report_owners.create_index("token_hash", unique=True)
             await self.db.report_owners.create_index("expires_at", expireAfterSeconds=0)
             await self.db.discussion_votes.create_index([("post_id", 1), ("user_id", 1)], unique=True)
+            await ensure_indexes(self.db)
             self.use_memory = False
             self.connection_error = None
         except Exception as exc:
+            if self.client:
+                self.client.close()
             self.client = None
             self.db = None
             self.use_memory = True
-            self.connection_error = f"{type(exc).__name__}: {exc}"
+            self.connection_error = type(exc).__name__
             if not allow_memory_fallback:
                 logger.error("MongoDB unavailable and fallback is disabled: %s", self.connection_error)
                 raise RuntimeError(
@@ -120,12 +139,17 @@ class CivicRepository:
         session transaction and therefore requires a replica set/Atlas.
         """
         if self.use_memory or self.client is None:
-            snapshot = deepcopy(self.memory)
-            try:
-                yield None
-            except Exception:
-                self.memory = snapshot
-                raise
+            loop = asyncio.get_running_loop()
+            if self.memory_loop is not loop:
+                self.memory_lock = asyncio.Lock()
+                self.memory_loop = loop
+            async with self.memory_lock:
+                snapshot = deepcopy(self.memory)
+                try:
+                    yield None
+                except BaseException:
+                    self.memory = snapshot
+                    raise
             return
         async with await self.client.start_session() as session:
             async with session.start_transaction():
@@ -146,6 +170,10 @@ class CivicRepository:
         """Report storage pressure without silently destroying accountability data."""
         if self.use_memory or self.db is None:
             return 0
+        now = time.monotonic()
+        if now - self.storage_checked_at < 60:
+            return 0
+        self.storage_checked_at = now
         try:
             status = await self.storage_status()
             if status["used_mb"] <= settings.mongo_cleanup_threshold_mb:
@@ -153,7 +181,7 @@ class CivicRepository:
             logger.error("MongoDB storage budget exceeded (%s MB). Automatic deletion is disabled; archive through a reviewed retention process.", status["used_mb"])
             return 0
         except Exception as exc:
-            logger.error("MongoDB retention check failed without blocking the write: %s", exc)
+            logger.warning("storage_check_failed error_type=%s", type(exc).__name__)
             return 0
 
     async def ensure_demo_data(self) -> None:
@@ -289,30 +317,33 @@ class CivicRepository:
             },
             ])
 
-    async def count(self, collection: str) -> int:
+    async def count(self, collection: str, query: dict | None = None) -> int:
         if self.use_memory:
-            return len(self.memory[collection])
-        return await self.db[collection].count_documents({})
+            return sum(matches(item, query or {}) for item in self.memory.get(collection, []))
+        return await self.db[collection].count_documents(query or {})
 
-    async def complaints_in_bbox(self, west: float, south: float, east: float, north: float, limit: int = 1000) -> list[dict]:
+    async def complaints_in_bbox(self, west: float, south: float, east: float, north: float, limit: int = 1000, query=None) -> list[dict]:
         if self.use_memory:
-            matches = []
+            found = []
             for item in self.memory["complaints"]:
+                if not matches(item, query or {}):
+                    continue
                 location = item.get("location") or {}
                 lat, lon = location.get("latitude"), location.get("longitude")
                 if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and south <= lat <= north and west <= lon <= east:
-                    matches.append(deepcopy(item))
-            return matches[:limit]
+                    found.append(deepcopy(item))
+            found.sort(key=lambda item: item.get("priority_score", 0), reverse=True)
+            return found[:limit]
         polygon = {"type": "Polygon", "coordinates": [[[west, south], [east, south], [east, north], [west, north], [west, south]]]}
-        cursor = self.db.complaints.find({"location_geo": {"$geoWithin": {"$geometry": polygon}}}).sort("priority_score", -1).limit(limit)
+        cursor = self.db.complaints.find({**(query or {}), "location_geo": {"$geoWithin": {"$geometry": polygon}}}).sort("priority_score", -1).limit(limit)
         return [clean_mongo_doc(item) async for item in cursor]
 
-    async def complaint_clusters(self, west: float, south: float, east: float, north: float, zoom: int) -> list[dict]:
+    async def complaint_clusters(self, west: float, south: float, east: float, north: float, zoom: int, query=None) -> list[dict]:
         """Return bounded spatial clusters instead of transferring every marker."""
         cell = max(0.002, 360 / ((2 ** zoom) * 8))
         if self.use_memory:
             groups: dict[tuple[int, int], list[dict]] = {}
-            for item in await self.complaints_in_bbox(west, south, east, north, 100_000):
+            for item in await self.complaints_in_bbox(west, south, east, north, 100_000, query):
                 location = item.get("location") or {}
                 lat, lng = location.get("latitude"), location.get("longitude")
                 if isinstance(lat, (int, float)) and isinstance(lng, (int, float)):
@@ -326,15 +357,15 @@ class CivicRepository:
             } for key, items in groups.items()]
         polygon = {"type": "Polygon", "coordinates": [[[west, south], [east, south], [east, north], [west, north], [west, south]]]}
         pipeline = [
-            {"$match": {"location_geo": {"$geoWithin": {"$geometry": polygon}}}},
+            {"$match": {**(query or {}), "location_geo": {"$geoWithin": {"$geometry": polygon}}}},
             {"$project": {"complaint_id": 1, "priority_score": 1, "severity": 1, "lng": {"$arrayElemAt": ["$location_geo.coordinates", 0]}, "lat": {"$arrayElemAt": ["$location_geo.coordinates", 1]}}},
-            {"$group": {"_id": {"x": {"$floor": {"$divide": ["$lng", cell]}}, "y": {"$floor": {"$divide": ["$lat", cell]}}}, "latitude": {"$avg": "$lat"}, "longitude": {"$avg": "$lng"}, "count": {"$sum": 1}, "max_priority": {"$max": "$priority_score"}, "critical_count": {"$sum": {"$cond": [{"$eq": ["$severity", "Critical"]}, 1, 0]}}, "ids": {"$push": "$complaint_id"}}},
+            {"$group": {"_id": {"x": {"$floor": {"$divide": ["$lng", cell]}}, "y": {"$floor": {"$divide": ["$lat", cell]}}}, "latitude": {"$avg": "$lat"}, "longitude": {"$avg": "$lng"}, "count": {"$sum": 1}, "max_priority": {"$max": "$priority_score"}, "critical_count": {"$sum": {"$cond": [{"$eq": ["$severity", "Critical"]}, 1, 0]}}, "first_id": {"$first": "$complaint_id"}}},
             {"$limit": 2000},
         ]
         rows = [clean_mongo_doc(item) async for item in self.db.complaints.aggregate(pipeline)]
-        return [{"cluster_id": f"{row['_id']['x']}:{row['_id']['y']}:{zoom}", "latitude": row["latitude"], "longitude": row["longitude"], "count": row["count"], "max_priority": row.get("max_priority", 0), "critical_count": row.get("critical_count", 0), "complaint_id": row["ids"][0] if row["count"] == 1 else None} for row in rows]
+        return [{"cluster_id": f"{row['_id']['x']}:{row['_id']['y']}:{zoom}", "latitude": row["latitude"], "longitude": row["longitude"], "count": row["count"], "max_priority": row.get("max_priority", 0), "critical_count": row.get("critical_count", 0), "complaint_id": row["first_id"] if row["count"] == 1 else None} for row in rows]
 
-    async def aggregate_complaint_counts(self) -> dict | None:
+    async def aggregate_complaint_counts(self, query: dict | None = None) -> dict | None:
         """Exact server-side counters for high-volume dashboards.
 
         Detailed latency medians continue to use the bounded operational sample;
@@ -357,78 +388,159 @@ class CivicRepository:
             "departments": [{"$match": {"status": {"$ne": "Resolved"}}}, {"$group": {"_id": {"$ifNull": ["$department", "Unassigned"]}, "count": {"$sum": 1}}}, {"$sort": {"count": -1}}],
             "areas": [{"$group": {"_id": {"$ifNull": ["$location.area", "Unknown"]}, "count": {"$sum": 1}}}, {"$sort": {"count": -1}}, {"$limit": 6}],
         }
-        rows = await self.db.complaints.aggregate([{"$facet": facets}]).to_list(length=1)
+        rows = await self.db.complaints.aggregate([{"$match": query or {}}, {"$facet": facets}]).to_list(length=1)
         row = rows[0] if rows else {}
+        if query:
+            offers = await self.db.offers.aggregate([
+                {"$lookup": {"from": "complaints", "localField": "complaint_id", "foreignField": "complaint_id",
+                             "pipeline": [{"$match": query}, {"$project": {"_id": 1}}], "as": "eligible"}},
+                {"$match": {"eligible.0": {"$exists": True}}},
+                {"$count": "total"},
+            ]).to_list(length=1)
+            offer_count = offers[0]["total"] if offers else 0
+        else:
+            offer_count = await self.count("offers")
         return {
             "totals": (row.get("totals") or [{}])[0],
             **{key: {item["_id"]: item["count"] for item in row.get(key, [])} for key in ("categories", "severities", "channels", "departments", "areas")},
-            "offers_sent": await self.db.offers.count_documents({}),
+            "offers_sent": offer_count,
         }
 
     async def insert_one(self, collection: str, item: dict, *, session=None) -> dict:
         record = deepcopy(item)
         if self.use_memory:
-            self.memory[collection].append(record)
+            self.memory.setdefault(collection, []).append(record)
             return record
         await self.db[collection].insert_one(record, session=session)
-        await self.enforce_storage_budget()
+        if session is None:
+            await self.enforce_storage_budget()
         return clean_mongo_doc(record)
 
     async def insert_many(self, collection: str, items: list[dict]) -> None:
         if self.use_memory:
-            self.memory[collection].extend(deepcopy(items))
+            self.memory.setdefault(collection, []).extend(deepcopy(items))
             return
         await self.db[collection].insert_many(deepcopy(items))
         await self.enforce_storage_budget()
 
     async def list_all(self, collection: str) -> list[dict]:
         if self.use_memory:
-            return deepcopy(self.memory[collection])
+            return deepcopy(self.memory.get(collection, []))
         docs = await self.db[collection].find({}).to_list(length=500)
         return [clean_mongo_doc(doc) for doc in docs]
 
-    async def list_page(self, collection: str, *, skip: int = 0, limit: int = 100, query: dict | None = None, sort=None) -> list[dict]:
+    async def list_page(self, collection: str, *, skip: int = 0, limit: int = 100, query: dict | None = None, sort=None, session=None) -> list[dict]:
         if self.use_memory:
-            items = deepcopy(self.memory[collection])
+            items = deepcopy(self.memory.get(collection, []))
             if query:
-                items = [item for item in items if all(item.get(key) == value for key, value in query.items())]
+                items = [item for item in items if matches(item, query)]
             if sort:
                 for key, direction in reversed(sort):
-                    items.sort(key=lambda item: item.get(key, 0), reverse=direction < 0)
+                    items.sort(key=lambda item: (item.get(key) is not None, item.get(key)), reverse=direction < 0)
             return items[skip:skip + limit]
-        cursor = self.db[collection].find(query or {})
+        cursor = self.db[collection].find(query or {}, session=session)
         if sort:
             cursor = cursor.sort(sort)
         docs = await cursor.skip(skip).limit(limit).to_list(length=limit)
         return [clean_mongo_doc(doc) for doc in docs]
 
-    async def find_one(self, collection: str, key: str, value: str) -> dict | None:
+    async def list_report_children(self, collection, scope, *, skip=0, limit=100, id_field):
+        sort = [("created_at", -1), (id_field, 1)]
         if self.use_memory:
-            for item in self.memory[collection]:
-                if item.get(key) == value:
+            ids = [row["complaint_id"] async for row in self.stream("complaints", scope)]
+            return await self.list_page(collection, skip=skip, limit=limit, sort=sort,
+                                        query={"complaint_id": {"$in": ids}})
+        pipeline = [
+            {"$sort": dict(sort)},
+            {"$lookup": {
+                "from": "complaints", "localField": "complaint_id", "foreignField": "complaint_id",
+                "pipeline": [{"$match": scope}, {"$project": {"_id": 1}}], "as": "authorized_report",
+            }},
+            {"$match": {"authorized_report.0": {"$exists": True}}},
+            {"$skip": skip},
+            {"$limit": limit},
+            {"$unset": "authorized_report"},
+        ]
+        return [clean_mongo_doc(row) async for row in self.db[collection].aggregate(pipeline)]
+
+    async def stream(self, collection: str, query: dict, projection=None, *, session=None):
+        if self.use_memory:
+            rows = [deepcopy(item) for item in self.memory.get(collection, []) if matches(item, query)]
+            for item in rows:
+                yield item
+        else:
+            async for item in self.db[collection].find(query, projection, session=session):
+                yield clean_mongo_doc(item)
+
+    async def find_one(self, collection: str, key: str, value: str, *, session=None) -> dict | None:
+        rows = await self.list_page(collection, query={key: value}, limit=1, session=session)
+        return rows[0] if rows else None
+
+    async def upsert_once(self, collection, key, value, fields, *, session=None) -> bool:
+        record = {**fields, key: value}
+        if self.use_memory:
+            items = self.memory.setdefault(collection, [])
+            if any(item.get(key) == value for item in items):
+                return False
+            items.append(deepcopy(record))
+            return True
+        from pymongo.errors import DuplicateKeyError
+        try:
+            result = await self.db[collection].update_one(
+                {key: value}, {"$setOnInsert": record}, upsert=True, session=session,
+            )
+        except DuplicateKeyError:
+            if session is not None:
+                raise
+            return False
+        return result.upserted_id is not None
+
+    @staticmethod
+    def apply_changes(item, changes):
+        for key, value in changes.items():
+            target = item
+            parts = key.split(".")
+            for part in parts[:-1]:
+                target = target.setdefault(part, {})
+            target[parts[-1]] = value
+
+    async def update_one(self, collection, key, value, changes, *, session=None, expected=None) -> dict | None:
+        changes = {**deepcopy(changes), "updated_at": now_utc()}
+        query = {key: value, **(expected or {})}
+        if self.use_memory:
+            for item in self.memory.get(collection, []):
+                if matches(item, query):
+                    self.apply_changes(item, changes)
                     return deepcopy(item)
             return None
-        return clean_mongo_doc(await self.db[collection].find_one({key: value}))
+        from pymongo import ReturnDocument
+        return clean_mongo_doc(await self.db[collection].find_one_and_update(
+            query, {"$set": changes}, return_document=ReturnDocument.AFTER, session=session,
+        ))
 
-    async def update_one(self, collection: str, key: str, value: str, changes: dict, *, session=None) -> dict | None:
-        changes = deepcopy(changes)
-        changes["updated_at"] = now_utc()
+    async def set_record(self, collection, key, value, changes):
         if self.use_memory:
-            for index, item in enumerate(self.memory[collection]):
-                if item.get(key) == value:
-                    item.update(changes)
-                    self.memory[collection][index] = item
-                    return deepcopy(item)
-            return None
-        await self.db[collection].update_one({key: value}, {"$set": changes}, session=session)
-        return clean_mongo_doc(await self.db[collection].find_one({key: value}, session=session))
+            updated = await self.update_one(collection, key, value, changes)
+            if not updated:
+                await self.insert_one(collection, {**changes, key: value})
+        else:
+            await self.db[collection].update_one({key: value}, {"$set": changes}, upsert=True)
 
-    async def delete_one(self, collection: str, key: str, value: str) -> bool:
+    async def update_many(self, collection, query, changes, *, session=None):
         if self.use_memory:
-            before = len(self.memory[collection])
-            self.memory[collection] = [item for item in self.memory[collection] if item.get(key) != value]
-            return len(self.memory[collection]) < before
-        result = await self.db[collection].delete_one({key: value})
+            for item in self.memory.get(collection, []):
+                if matches(item, query):
+                    item.update(deepcopy(changes))
+        else:
+            await self.db[collection].update_many(query, {"$set": changes}, session=session)
+
+    async def delete_one(self, collection: str, key: str, value: str, *, expected=None) -> bool:
+        query = {key: value, **(expected or {})}
+        if self.use_memory:
+            items = self.memory.get(collection, [])
+            self.memory[collection] = [item for item in items if not matches(item, query)]
+            return len(self.memory[collection]) < len(items)
+        result = await self.db[collection].delete_one(query)
         return result.deleted_count == 1
 
 

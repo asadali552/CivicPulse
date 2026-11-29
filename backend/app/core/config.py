@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import List
+from urllib.parse import urlsplit
 from pydantic import model_validator
 
 try:
@@ -16,8 +17,15 @@ class Settings(BaseSettings):
     public_base_url: str = ""
     admin_username: str = "admin"
     admin_password: str = "admin"
-    allow_demo_admin: bool = True
+    allow_demo_admin: bool = False
     reporter_token_secret: str = "development-reporter-secret"
+    reverse_geocoder_url: str = ""
+    reverse_geocoder_user_agent: str = "UrbanFixAI/1.0 (civic issue location lookup)"
+    recovery_smtp_host: str = ""
+    recovery_smtp_port: int = 465
+    recovery_smtp_username: str = ""
+    recovery_smtp_password: str = ""
+    recovery_from_email: str = ""
     api_prefix: str = "/api"
     mongo_uri: str = "mongodb://localhost:27017"
     mongo_db_name: str = "civicpulse"
@@ -44,12 +52,7 @@ class Settings(BaseSettings):
     seed_demo_data: bool = True
     mongo_cleanup_threshold_mb: int = 450
     mongo_cleanup_target_mb: int = 425
-    cors_origins: List[str] = [
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5500",
-        "null",
-    ]
+    cors_origins: List[str] = []
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
@@ -57,12 +60,11 @@ class Settings(BaseSettings):
     def validate_production_safety(self):
         if self.environment == "production":
             unsafe = []
-            demo_admin = self.admin_username.lower() == "admin" and self.admin_password == "admin"
-            if demo_admin and not self.allow_demo_admin:
-                unsafe.append("ADMIN_USERNAME/ADMIN_PASSWORD")
-            if len(self.admin_password) < 12 and not (demo_admin and self.allow_demo_admin):
+            if self.allow_demo_admin or self.allow_memory_fallback or self.seed_demo_data:
+                unsafe.append("ALLOW_DEMO_ADMIN, ALLOW_MEMORY_FALLBACK and SEED_DEMO_DATA must be false")
+            if not self.admin_username.strip() or len(self.admin_password.strip()) < 12 or self.admin_password == "replace-with-unique-secret":
                 unsafe.append("ADMIN_PASSWORD (minimum 12 characters)")
-            if self.reporter_token_secret == "development-reporter-secret" or len(self.reporter_token_secret) < 32:
+            if self.reporter_token_secret == "replace-with-32-or-more-random-characters" or len(self.reporter_token_secret.strip()) < 32:
                 unsafe.append("REPORTER_TOKEN_SECRET (minimum 32 characters)")
             if self.mongo_uri in {"", "mongodb://localhost:27017"}:
                 unsafe.append("MONGO_URI")
@@ -71,9 +73,20 @@ class Settings(BaseSettings):
                 unsafe.append("CLOUDINARY_URL or separate Cloudinary credentials")
             if self.payment_provider != "stripe" or not self.stripe_secret_key:
                 unsafe.append("PAYMENT_PROVIDER=stripe and STRIPE_SECRET_KEY")
+            if not https_origin(self.public_base_url) or any(not https_origin(origin) for origin in self.cors_origins):
+                unsafe.append("PUBLIC_BASE_URL and any CORS_ORIGINS must be explicit HTTPS origins")
             if unsafe:
                 raise ValueError("Unsafe production configuration: " + ", ".join(unsafe))
         return self
+
+
+def https_origin(value: str) -> bool:
+    try:
+        url = urlsplit(value)
+        return bool(url.scheme == "https" and url.hostname and not url.username and not url.password
+                    and url.path in {"", "/"} and not url.query and not url.fragment and "*" not in url.netloc)
+    except ValueError:
+        return False
 
 
 @lru_cache

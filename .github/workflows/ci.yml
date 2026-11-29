@@ -21,11 +21,26 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
       - run: npm ci
-      - run: python -m pip install -r backend/requirements.txt
+      - run: python -m pip install -r backend/requirements-dev.txt pip-audit==2.10.1
+      - run: npm audit --audit-level=high
+      - run: pip-audit -r backend/requirements-dev.txt
+      - run: python -m compileall -q backend/app
       - run: npm test
       - run: npm run build
-      - run: pytest -q backend/tests
+      - name: Start isolated MongoDB replica set
+        run: |
+          docker run -d --name urbanfix-ci-mongo -p 127.0.0.1:27017:27017 mongo:7 --replSet urbanfix-ci --bind_ip_all
+          timeout 60 bash -c 'until docker exec urbanfix-ci-mongo mongosh --quiet --eval "db.adminCommand({ping:1}).ok" >/dev/null 2>&1; do sleep 1; done'
+          docker exec urbanfix-ci-mongo mongosh --quiet --eval 'rs.initiate({_id:"urbanfix-ci",members:[{_id:0,host:"localhost:27017"}]})'
+          timeout 60 bash -c 'until docker exec urbanfix-ci-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)" >/dev/null 2>&1; do sleep 1; done'
+      - run: python -m pytest -q tests
+        working-directory: backend
+        env:
+          URBANFIX_TEST_MONGO_URI: mongodb://localhost:27017/?replicaSet=urbanfix-ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: docker build -t urbanfix:ci .

@@ -72,8 +72,8 @@ git clone https://github.com/asadali552/CivicPulse.git
 cd CivicPulse
 npm ci
 
-python3 -m venv backend/.venv
-backend/.venv/bin/pip install -r backend/requirements.txt
+python3.12 -m venv backend/.venv
+backend/.venv/bin/pip install -r backend/requirements-dev.txt
 cp backend/.env.example backend/.env
 
 npm run build
@@ -82,7 +82,9 @@ npm run build
 
 Open <http://127.0.0.1:8000>. API documentation is at <http://127.0.0.1:8000/docs> and the health endpoint at <http://127.0.0.1:8000/api/health>.
 
-The temporary judge administrator is `admin` / `admin`, also shown in the authority portal. After judging, set `ALLOW_DEMO_ADMIN=false` and replace both credentials. MongoDB is optional locally because `ALLOW_MEMORY_FALLBACK=true` enables seeded, non-persistent demo data.
+If an earlier checkout already has a Python 3.9 environment in `backend/.venv`, move that environment aside before creating the Python 3.12 environment. Keep `backend/.env` for your local configuration.
+
+Local Vite development exposes the judge demo. To include it in a demonstration build, set `VITE_URBANFIX_DEMO=true` when running `npm run build`. MongoDB is optional locally when `ALLOW_MEMORY_FALLBACK=true`.
 
 For frontend hot reload, run `npm run dev` in a second terminal. Vite proxies `/api` and `/uploads` to FastAPI on port 8000.
 
@@ -91,7 +93,9 @@ For frontend hot reload, run `npm run dev` in a second terminal. Vite proxies `/
 Copy [`backend/.env.example`](backend/.env.example) to `backend/.env`. The template is safe to commit and contains no credentials.
 
 - `GEMINI_API_KEY` enables live AI analysis; the demo remains usable without it.
-- `MONGO_URI` enables persistent storage.
+- `MONGO_URI` enables persistent storage. Set `SEED_DEMO_DATA=false` and `ALLOW_DEMO_ADMIN=false` for production.
+- `VITE_MAP_STYLE_URL` configures the MapLibre vector style. It defaults to OpenFreeMap Positron.
+- `VITE_MAP_TILE_URL` and `VITE_MAP_TILE_ATTRIBUTION` configure the Leaflet fallback and report location picker at build time. The default is the [OpenStreetMap public raster service](https://operations.osmfoundation.org/policies/tiles/), which has a best-effort availability policy. For institutional deployments, point these variables at the approved tile provider.
 - `CLOUDINARY_*` configures production evidence storage.
 - `PAYMENT_PROVIDER=stripe` and `STRIPE_SECRET_KEY` enable production payment release.
 
@@ -102,12 +106,12 @@ Never commit `.env`; it is ignored by Git. `ALLOW_DEMO_ADMIN=true` temporarily p
 ```bash
 npm test
 npm run build
-backend/.venv/bin/pytest -q backend/tests
+(cd backend && .venv/bin/python -m pytest -q tests)
 npx playwright install chromium   # first run only
 npm run test:e2e
 ```
 
-GitHub Actions runs the same frontend build, unit tests, backend tests, and responsive Playwright checks for every push and pull request.
+For transaction tests, set `URBANFIX_TEST_MONGO_URI` to a disposable replica set. The tests create and remove uniquely named databases. GitHub Actions runs this replica-set configuration along with dependency audits, build, unit tests, Playwright, and a Docker build. See the [release readiness report](docs/PRODUCTION_READINESS.md).
 
 ## Deployment
 

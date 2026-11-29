@@ -9,17 +9,30 @@ from app.services.drive_verification import normalize_drive_url, verification_ur
 from app.services.payments import release_contractor_payment
 
 
-def test_production_demo_admin_requires_explicit_judge_switch():
+def test_production_rejects_demo_modes_and_insecure_origins():
     from app.core.config import Settings
     production = {
-        "environment": "production", "admin_username": "admin", "admin_password": "admin",
+        "environment": "production", "admin_username": "operator", "admin_password": "unique-test-password",
+        "public_base_url": "https://urbanfix.example.org", "allow_memory_fallback": False, "seed_demo_data": False,
         "reporter_token_secret": "x" * 32, "mongo_uri": "mongodb://db:27017",
         "cloudinary_url": "cloudinary://key:secret@cloud", "payment_provider": "stripe",
         "stripe_secret_key": "sk_test_placeholder",
     }
-    with pytest.raises(ValidationError):
-        Settings(**production, allow_demo_admin=False)
-    assert Settings(**production, allow_demo_admin=True).allow_demo_admin is True
+    assert Settings(**production).environment == "production"
+    for invalid in ({"allow_demo_admin": True}, {"seed_demo_data": True}, {"allow_memory_fallback": True},
+                    {"admin_password": "admin"}, {"public_base_url": "http://urbanfix.example.org"},
+                    {"cors_origins": ["*"]}):
+        with pytest.raises(ValidationError):
+            Settings(**(production | invalid))
+
+
+def test_unavailable_ai_supplies_no_confidence_and_requires_human_review(monkeypatch):
+    from app.services.ai.gemini import analyze_complaint
+    from app.services.workflow import requires_review
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    analysis = asyncio.run(analyze_complaint("Pothole at the crossing"))
+    assert analysis["analysis_source"] == "fallback-rules" and analysis["confidence"] is None
+    assert requires_review(analysis, {"location": {"area": "Crossing"}})[0]
 
 
 def test_drive_links_are_allowlisted_and_canonical_download_is_used():
