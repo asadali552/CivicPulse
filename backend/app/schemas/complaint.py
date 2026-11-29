@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 
 class Location(BaseModel):
     area: str = Field(..., min_length=2, max_length=200, examples=["Main Market, Block C"])
+    city_id: Optional[str] = Field(default=None, max_length=80)
+    neighborhood: Optional[str] = Field(default=None, max_length=120)
     latitude: Optional[float] = Field(default=None, ge=-90, le=90)
     longitude: Optional[float] = Field(default=None, ge=-180, le=180)
     source: Optional[Literal["photo_exif", "device_gps", "map_pin", "manual"]] = None

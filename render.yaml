@@ -2,10 +2,13 @@ services:
   - type: web
     name: urbanfix-ai
     runtime: docker
-    healthCheckPath: /api/health
+    healthCheckPath: /api/ready
+    autoDeployTrigger: "off"
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: PUBLIC_BASE_URL
+        sync: false
       - key: ALLOW_MEMORY_FALLBACK
         value: "false"
       - key: SEED_DEMO_DATA
@@ -19,7 +22,7 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: ALLOW_DEMO_ADMIN
-        value: "true"
+        value: "false"
       - key: REPORTER_TOKEN_SECRET
         sync: false
       - key: GEMINI_API_KEY

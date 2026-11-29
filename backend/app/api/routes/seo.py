@@ -40,7 +40,7 @@ def _page(request: Request, path: str, title: str, description: str, heading: st
     ])
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)} | UrbanFix</title><meta name="description" content="{escape(description)}"><meta name="robots" content="index,follow,max-image-preview:large">
-<link rel="canonical" href="{escape(canonical)}"><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="{escape(canonical)}"><link rel="icon" href="/assets/favicon.svg?v=7" type="image/svg+xml">
 <meta property="og:type" content="website"><meta property="og:title" content="{escape(title)}"><meta property="og:description" content="{escape(description)}"><meta property="og:url" content="{escape(canonical)}"><meta property="og:image" content="{escape(base)}/assets/urbanfix-social.png">
 <style>body{{margin:0;background:#0b0f17;color:#dbeafe;font:16px/1.7 system-ui,sans-serif}}main,nav,footer{{max-width:860px;margin:auto;padding:24px}}nav a,a{{color:#38bdf8}}h1{{font-size:clamp(2rem,6vw,3.7rem);line-height:1.08;color:white}}h2{{color:white;margin-top:2rem}}.cta{{display:inline-block;background:#38bdf8;color:#07111f;padding:12px 18px;border-radius:10px;font-weight:700;text-decoration:none}}ul{{display:flex;flex-wrap:wrap;gap:10px 24px;padding-left:20px}}.eyebrow{{color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:.08em}}</style></head>
 <body><nav aria-label="Main navigation"><a href="/">UrbanFix home</a><ul>{links}</ul></nav><main><div class="eyebrow">Evidence-backed civic action</div><h1>{escape(heading)}</h1><p>{escape(description)}</p>{body}

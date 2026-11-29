@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from app.core.rate_limit import throttle
 
 from app.db.repository import civic_repo
 from app.services.privacy import public_complaint
@@ -13,30 +14,29 @@ def _complaint_id(value: str) -> str:
 
 
 @router.get("/{complaint_id}")
-async def track_complaint(complaint_id: str):
+async def track_complaint(complaint_id: str, request: Request):
+    await throttle(request, "public-tracking", 120)
     complaint_id = _complaint_id(complaint_id)
     complaint = await civic_repo.find_one("complaints", "complaint_id", complaint_id)
     if not complaint:
         raise HTTPException(status_code=404, detail="Complaint not found")
-    offers = [
-        offer
-        for offer in await civic_repo.list_all("offers")
-        if offer.get("complaint_id") == complaint_id
-    ]
+    offers = await civic_repo.list_page("offers", query={"complaint_id": complaint_id}, limit=100)
+    public = public_complaint(complaint)
     return {
-        "complaint": public_complaint(complaint),
+        "complaint": public,
         "complaint_id": complaint["complaint_id"],
         "status": complaint["status"],
-        "summary": complaint["summary"],
-        "department": complaint["department"],
-        "priority_score": complaint["priority_score"],
-        "status_history": public_complaint(complaint).get("status_history", []),
+        "summary": public.get("summary"),
+        "department": public.get("department"),
+        "priority_score": public.get("priority_score"),
+        "status_history": public["status_history"],
         "offers": [{"status": offer.get("status"), "proof_required": offer.get("proof_required"), "created_at": offer.get("created_at")} for offer in offers],
     }
 
 
 @router.get("/{complaint_id}/receipt")
-async def accountability_receipt(complaint_id: str):
+async def accountability_receipt(complaint_id: str, request: Request):
+    await throttle(request, "public-receipt", 40)
     complaint_id = _complaint_id(complaint_id)
     complaint = await civic_repo.find_one("complaints", "complaint_id", complaint_id)
     if not complaint:

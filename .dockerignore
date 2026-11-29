@@ -1,4 +1,13 @@
 .git
+node_modules
+dist
+output
+design/validation
+test-results
+.urbanfix-deck-build
+.aws
+.codex
+.agents
 .env
 backend/.env
 backend/.venv
@@ -9,4 +18,4 @@ __pycache__
 htmlcov
 *.log
 .DS_Store
-data/uploads/*
+data/

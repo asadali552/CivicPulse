@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from app.api.routes.complaints import create_complaint
+from app.api.routes.complaints import _idempotent_create, intake_response
 from app.core.config import settings
 from app.db.repository import civic_repo
 from app.schemas.complaint import ComplaintCreate, Location
@@ -31,10 +31,9 @@ async def whatsapp_demo_webhook(payload: WhatsAppDemoMessage):
         location=Location(area=payload.area),
         image_url=payload.image_url,
         reporter_contact=payload.phone,
-        source_fingerprint=f"whatsapp-{payload.phone}" if payload.phone else "whatsapp-demo",
+        source_fingerprint="whatsapp-demo",
     )
-    created = await create_complaint(complaint)
-    created = await civic_repo.update_one("complaints", "complaint_id", created["complaint_id"], {"channel": "WhatsApp"})
+    created = intake_response(await _idempotent_create(complaint, None, channel="WhatsApp"))
     return {
         "message": "WhatsApp report processed through UrbanFix pipeline.",
         "tracking_id": created["complaint_id"],
@@ -48,7 +47,7 @@ async def verify_webhook(
     token: str = Query(alias="hub.verify_token"),
     challenge: str = Query(alias="hub.challenge"),
 ):
-    if mode != "subscribe" or not settings.whatsapp_verify_token or not hmac.compare_digest(token, settings.whatsapp_verify_token):
+    if mode != "subscribe" or not settings.whatsapp_verify_token or not hmac.compare_digest(token.encode(), settings.whatsapp_verify_token.encode()):
         raise HTTPException(status_code=403, detail="Webhook verification failed")
     return int(challenge) if challenge.isdigit() else challenge
 
@@ -61,7 +60,7 @@ async def production_webhook(request: Request, signature: Optional[str] = Header
     if not settings.whatsapp_webhook_secret:
         raise HTTPException(status_code=503, detail="WhatsApp webhook secret is not configured")
     expected = "sha256=" + hmac.new(settings.whatsapp_webhook_secret.encode(), raw, hashlib.sha256).hexdigest()
-    if not signature or not hmac.compare_digest(signature, expected):
+    if not signature or not hmac.compare_digest(signature.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
     try:
         payload = WhatsAppDemoMessage.model_validate(json.loads(raw))
@@ -79,7 +78,8 @@ async def production_webhook(request: Request, signature: Optional[str] = Header
         reporter_contact=payload.phone,
         source_fingerprint=f"whatsapp-{hashlib.sha256((payload.phone or payload.provider_message_id).encode()).hexdigest()[:20]}",
     )
-    created = await create_complaint(complaint, request=None, idempotency_key=f"whatsapp:{payload.provider_message_id}")
-    created = await civic_repo.update_one("complaints", "complaint_id", created["complaint_id"], {"channel": "WhatsApp"})
-    await civic_repo.insert_one("webhook_events", {"provider_event_id": payload.provider_message_id, "complaint_id": created["complaint_id"], "created_at": created.get("created_at")})
-    return {"message": "Complaint received successfully", "tracking_id": created["complaint_id"], "duplicate": False}
+    created = await _idempotent_create(complaint, payload.provider_message_id, channel="WhatsApp")
+    logged = await civic_repo.upsert_once("webhook_events", "provider_event_id", payload.provider_message_id, {
+        "complaint_id": created["complaint_id"], "created_at": created.get("created_at"),
+    })
+    return {"message": "Complaint received successfully", "tracking_id": created["complaint_id"], "duplicate": not logged}
