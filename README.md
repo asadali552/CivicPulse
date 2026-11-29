@@ -117,7 +117,7 @@ For transaction tests, set `URBANFIX_TEST_MONGO_URI` to a disposable replica set
 
 ### Vercel
 
-Import the repository with its root as the project root. Vercel uses `index.py` for FastAPI and serves the compiled client and `/api` from the same domain.
+Import the repository with its root as the project root. Vercel uses `index.py` for FastAPI and serves the compiled client and `/api` from the same domain. The root `.python-version` requests Python 3.12, matching CI and Docker. If a build selects a different interpreter, check the Python version and project root in its deployment log.
 
 Set at least these production variables:
 
